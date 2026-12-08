@@ -43,7 +43,11 @@ export function closeViewer() {
 async function render() {
   if (!doc) return;
   const n = pageNum;
-  el.bar.style.width = (doc.numPages > 1 ? (n - 1) / (doc.numPages - 1) : 1) * 100 + '%';
+  const frac = doc.numPages > 1 ? (n - 1) / (doc.numPages - 1) : 1;
+  // Na pierwszej stronie pokaż mały kawałek, żeby było widać, że to pasek postępu.
+  const shown = Math.max(frac, 0.04);
+  el.bar.style.width = `calc((100% - 6px) * ${shown.toFixed(4)})`;
+  el.bar.style.backgroundSize = `${(100 / shown).toFixed(2)}% 100%`; // kolory rozłożone na całą długość paska
   el.progress.setAttribute('aria-valuetext', `Strona ${n} z ${doc.numPages}`);
   el.prev.disabled = n <= 1;
   el.next.disabled = n >= doc.numPages;

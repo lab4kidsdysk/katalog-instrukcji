@@ -198,15 +198,25 @@ main { padding: 18px 16px 40px; max-width: 1400px; margin: 0 auto; }
 }
 .fab-nav {
   position: absolute; z-index: 2; display: flex; gap: 14px;
-  right: 16px; bottom: calc(26px + env(safe-area-inset-bottom));
+  right: 16px; bottom: calc(40px + env(safe-area-inset-bottom));
 }
 .fab-nav .fab { background: rgba(245,192,55,.92); }
+/* Pasek postępu: cienka pastylka na środku, wypełnia się kolorami Lab4Kids */
 .v-progress {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
-  height: 18px; padding-top: 10px; padding-bottom: env(safe-area-inset-bottom); cursor: pointer;
+  position: absolute; z-index: 2; left: 50%; transform: translateX(-50%);
+  width: 66%; bottom: calc(6px + env(safe-area-inset-bottom));
+  padding: 10px 0; cursor: pointer;
 }
-.v-progress::before { content: ''; position: absolute; left: 0; right: 0; bottom: env(safe-area-inset-bottom); height: 8px; background: rgba(0,0,0,.12); }
-.v-progress-bar { position: relative; height: 8px; width: 0; background: var(--blue); transition: width .2s; }
+.v-progress::before {
+  content: ''; display: block; height: 14px; border-radius: 999px;
+  background: rgba(255,255,255,.85); border: 2px solid var(--black); box-sizing: border-box;
+}
+.v-progress-bar {
+  position: absolute; left: 3px; top: 13px; height: 8px; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, var(--yellow) 0 25%, var(--red) 25% 50%, var(--green) 50% 75%, var(--blue) 75% 100%);
+  background-repeat: no-repeat;
+  transition: width .25s ease, background-size .25s ease;
+}
 
 .toast {
   position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 100;
