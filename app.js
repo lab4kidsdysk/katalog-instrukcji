@@ -1,0 +1,345 @@
+// Główna logika aplikacji: ekrany, nawigacja, ustawienia, automatyczna synchronizacja.
+import * as db from './db.js';
+import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
+import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
+
+const APP_VERSION = '1.0.0';
+const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
+
+const $ = id => document.getElementById(id);
+const view = $('view');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICON_DOC = '<svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 13h10v1.5H8zm0 3h10v1.5H8z"/></svg>';
+const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
+
+let catalog = null, downloaded = {};
+const thumbUrls = new Map();
+
+// ---------- Pomocnicze ----------
+function toast(text, ms = 3500) {
+  const t = $('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, ms);
+}
+function fmtDate(ts) {
+  if (!ts) return 'nigdy';
+  const d = new Date(ts), now = new Date();
+  const time = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'dziś, ' + time;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'wczoraj, ' + time;
+  return d.toLocaleDateString('pl-PL') + ', ' + time;
+}
+function fmtSize(b) {
+  if (b > 1e9) return (b / 1e9).toFixed(1) + ' GB';
+  if (b > 1e6) return (b / 1e6).toFixed(0) + ' MB';
+  return Math.max(1, Math.round(b / 1e3)) + ' kB';
+}
+function plural(n, one, few, many) {
+  if (n === 1) return one;
+  const d = n % 10, t = n % 100;
+  return (d >= 2 && d <= 4 && (t < 12 || t > 14)) ? few : many;
+}
+async function thumbUrl(id) {
+  if (thumbUrls.has(id)) return thumbUrls.get(id);
+  const blob = await db.get('thumbs', id);
+  const url = blob ? URL.createObjectURL(blob) : null;
+  thumbUrls.set(id, url);
+  return url;
+}
+async function fillThumbs() {
+  for (const elThumb of view.querySelectorAll('[data-thumb]')) {
+    const url = await thumbUrl(elThumb.dataset.thumb);
+    if (url) { elThumb.style.backgroundImage = `url("${url}")`; elThumb.querySelector('svg')?.remove(); }
+  }
+}
+async function loadState() {
+  catalog = (await db.get('kv', 'catalog')) || null;
+  downloaded = (await db.get('kv', 'downloaded')) || {};
+}
+const findSet = id => catalog?.sets.find(s => s.id === id);
+const findFile = id => {
+  for (const s of catalog?.sets || []) { const f = s.files.find(f => f.id === id); if (f) return { set: s, file: f }; }
+  return null;
+};
+
+// ---------- Ekrany ----------
+function setHeader(title, back) {
+  $('title').textContent = title;
+  $('backBtn').hidden = !back;
+}
+
+async function renderHome() {
+  setHeader('Katalog instrukcji', false);
+  const cfg = getConfig();
+  if (!cfg) {
+    view.innerHTML = `
+      <div class="panel">
+        <h2>Witaj! 👋</h2>
+        <p>Ta aplikacja pokazuje instrukcje PDF z Waszego Dysku Google i trzyma je w pamięci urządzenia, więc działają także bez internetu.</p>
+        <p>Najpierw trzeba ją połączyć z Dyskiem. Najprościej: otwórz na tym urządzeniu <b>link konfiguracyjny</b>, który dostałeś. Możesz też wpisać dane ręcznie w Ustawieniach.</p>
+        <button class="btn" id="goSettings">Otwórz ustawienia</button>
+        <button class="btn secondary" id="goDemo">Wypróbuj na przykładowych instrukcjach</button>
+      </div>`;
+    $('goSettings').onclick = () => { location.hash = '#/settings'; };
+    $('goDemo').onclick = async () => { setConfig({ demo: true }); await runSync(true); };
+    return;
+  }
+  if (!catalog || !catalog.sets.length) {
+    view.innerHTML = `<div class="empty"><h2>Brak instrukcji</h2>
+      <p>${catalog ? 'Folder na Dysku jest pusty.' : 'Połącz się z Wi-Fi i naciśnij „Synchronizuj”, żeby pobrać instrukcje.'}</p></div>`;
+    return;
+  }
+  const lastSync = await db.get('kv', 'lastSync');
+  const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
+  view.innerHTML = `
+    <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · ostatnia synchronizacja: ${fmtDate(lastSync)}</p>
+    <div class="grid">${catalog.sets.map(s => {
+      const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
+      const cover = s.files.find(f => downloaded[f.id]);
+      return `<button class="tile" data-set="${esc(s.id)}">
+        <div class="thumb" ${cover ? `data-thumb="${esc(cover.id)}"` : ''}>${ICON_BRICK}</div>
+        <div class="tile-body"><div class="tile-title">${esc(s.name)}</div>
+        <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
+      </button>`;
+    }).join('')}</div>`;
+  view.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { location.hash = '#/set/' + encodeURIComponent(b.dataset.set); });
+  fillThumbs();
+}
+
+async function renderSet(setId) {
+  const set = findSet(setId);
+  if (!set) { location.replace('#/'); return; }
+  setHeader(set.name, true);
+  const prev = { q: view.querySelector('#q')?.value || '', focus: document.activeElement?.id === 'q' };
+  const sort = localStorage.getItem('sort') || 'name';
+  view.innerHTML = `
+    <div class="toolbar">
+      <input id="q" type="search" placeholder="Szukaj instrukcji…" value="${esc(prev.q)}">
+      <select id="sort" aria-label="Sortowanie">
+        <option value="name">Nazwa A–Z</option>
+        <option value="piecesAsc">Najmniej elementów (najkrótsze)</option>
+        <option value="piecesDesc">Najwięcej elementów (najdłuższe)</option>
+        <option value="newest">Najnowsze</option>
+      </select>
+    </div>
+    <div class="grid small" id="list"></div>`;
+  $('sort').value = sort;
+  const draw = () => {
+    const q = $('q').value.trim().toLowerCase();
+    const s = $('sort').value;
+    let files = set.files.filter(f => f.name.toLowerCase().includes(q));
+    const p = f => (f.pieces ?? null);
+    const cmpName = (a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true });
+    files.sort({
+      name: cmpName,
+      piecesAsc: (a, b) => (p(a) === null) - (p(b) === null) || p(a) - p(b) || cmpName(a, b),
+      piecesDesc: (a, b) => (p(a) === null) - (p(b) === null) || p(b) - p(a) || cmpName(a, b),
+      newest: (a, b) => b.modified - a.modified,
+    }[s]);
+    $('list').innerHTML = files.length ? files.map(f => {
+      const ok = downloaded[f.id] === f.modified;
+      return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}">
+        <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}
+          ${f.pieces != null ? `<span class="badge">${f.pieces} el.</span>` : ''}</div>
+        <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
+        ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
+      </button>`;
+    }).join('') : '<div class="empty">Nic nie znaleziono.</div>';
+    $('list').querySelectorAll('[data-file]').forEach(b => b.onclick = () => { location.hash = '#/view/' + encodeURIComponent(b.dataset.file); });
+    fillThumbs();
+  };
+  $('q').oninput = draw;
+  $('sort').onchange = () => { localStorage.setItem('sort', $('sort').value); draw(); };
+  draw();
+  if (prev.focus) $('q').focus();
+}
+
+async function renderSettings() {
+  setHeader('Ustawienia', true);
+  const cfg = getConfig() || {};
+  const lastSync = await db.get('kv', 'lastSync');
+  let usage = '';
+  if (navigator.storage?.estimate) {
+    const e = await navigator.storage.estimate();
+    usage = `Zajęte miejsce: ${fmtSize(e.usage || 0)} (dostępne ok. ${fmtSize(e.quota || 0)})`;
+  }
+  const link = cfg.url ? location.origin + location.pathname + '#setup=' + btoa(JSON.stringify({ url: cfg.url, key: cfg.key })) : '';
+  view.innerHTML = `
+    <div class="panel">
+      <h2>Połączenie z Dyskiem Google</h2>
+      ${cfg.demo ? '<p><b>Teraz działa tryb przykładowy.</b> Wpisz dane poniżej, żeby podłączyć prawdziwe instrukcje.</p>' : ''}
+      <label for="url">Adres skryptu Google (kończy się na /exec)</label>
+      <input type="text" id="url" value="${esc(cfg.url || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label for="key">Tajny klucz</label>
+      <input type="password" id="key" value="${esc(cfg.key || '')}" autocomplete="off">
+      <button class="btn" id="save">Zapisz i synchronizuj</button>
+    </div>
+    ${link ? `<div class="panel">
+      <h2>Link konfiguracyjny dla innych urządzeń</h2>
+      <p>Otwórz ten link w Chrome na każdym tablecie i laptopie, a aplikacja sama się skonfiguruje. <b>Nie udostępniaj go poza firmą</b> – kto ma link, ma dostęp do instrukcji.</p>
+      <input type="text" id="link" value="${esc(link)}" readonly>
+      <button class="btn secondary" id="copy">Kopiuj link</button>
+    </div>` : ''}
+    <div class="panel">
+      <h2>Pamięć urządzenia</h2>
+      <p>Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
+      <p>${usage}</p>
+      <p>Pobrane instrukcje: ${Object.keys(downloaded).length}</p>
+      <button class="btn secondary" id="wipe">Usuń pobrane instrukcje z urządzenia</button>
+      <p class="meta" style="margin-top:14px">Wersja aplikacji: ${APP_VERSION}</p>
+    </div>`;
+  $('save').onclick = async () => {
+    const url = $('url').value.trim(), key = $('key').value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(url)) { toast('Adres powinien zaczynać się od https://script.google.com/ i kończyć na /exec'); return; }
+    if (!key) { toast('Wpisz tajny klucz.'); return; }
+    const wasDemo = getConfig()?.demo;
+    setConfig({ url, key });
+    if (wasDemo) await wipe(false);
+    location.hash = '#/';
+    runSync(true);
+  };
+  $('copy') && ($('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(link); toast('Skopiowano link'); }
+    catch { $('link').select(); toast('Zaznaczono link – skopiuj go ręcznie'); }
+  });
+  $('wipe').onclick = async () => {
+    if (!confirm('Usunąć wszystkie pobrane instrukcje z tego urządzenia? Pobiorą się ponownie przy następnej synchronizacji.')) return;
+    await wipe(true);
+  };
+}
+
+async function wipe(showToast) {
+  await db.clearAll();
+  for (const u of thumbUrls.values()) u && URL.revokeObjectURL(u);
+  thumbUrls.clear();
+  await loadState();
+  if (showToast) { toast('Usunięto pobrane instrukcje'); route(); }
+}
+
+// ---------- Nawigacja ----------
+async function route() {
+  const h = location.hash;
+  if (h.startsWith('#setup=')) {
+    try {
+      const cfg = JSON.parse(atob(decodeURIComponent(h.slice(7))));
+      if (!cfg.url || !cfg.key) throw 0;
+      const wasDemo = getConfig()?.demo;
+      setConfig({ url: cfg.url, key: cfg.key });
+      if (wasDemo) await wipe(false);
+      history.replaceState(null, '', location.pathname + '#/');
+      toast('Aplikacja połączona z Dyskiem ✔');
+      route();
+      runSync(true);
+    } catch { toast('Ten link konfiguracyjny jest niepoprawny.'); location.replace('#/'); }
+    return;
+  }
+  const [, page, arg] = h.match(/^#\/(\w+)?\/?(.*)$/) || [];
+  const id = arg ? decodeURIComponent(arg) : '';
+
+  if (page !== 'view' && viewerOpen()) {
+    closeViewer();
+    if (page === 'set' && view.dataset.set === id) return; // wracamy z PDF-a do tej samej listy
+  }
+
+  if (page !== 'view') view.dataset.set = page === 'set' ? id : '';
+  if (page === 'set') return renderSet(id);
+  if (page === 'settings') return renderSettings();
+  if (page === 'view') {
+    const found = findFile(id);
+    if (!found) { location.replace('#/'); return; }
+    if (view.dataset.set !== found.set.id) { await renderSet(found.set.id); view.dataset.set = found.set.id; }
+    const blob = await db.get('files', id);
+    if (!blob) {
+      toast('Ta instrukcja nie jest jeszcze pobrana. Połącz się z Wi-Fi i zsynchronizuj.');
+      history.back();
+      return;
+    }
+    try { await openViewer(found.file, blob); }
+    catch (e) { console.error(e); toast('Nie udało się otworzyć pliku PDF.'); history.back(); }
+    return;
+  }
+  return renderHome();
+}
+let navigatedInApp = false;
+window.addEventListener('hashchange', () => { navigatedInApp = true; route(); });
+$('backBtn').onclick = () => {
+  if (navigatedInApp) history.back(); else location.replace('#/');
+};
+$('settingsBtn').onclick = () => { location.hash = '#/settings'; };
+
+// ---------- Synchronizacja ----------
+const status = $('status');
+function showStatus(text, value, isError) {
+  status.hidden = false;
+  status.classList.toggle('error', !!isError);
+  status.querySelector('.status-text').textContent = text;
+  const bar = status.querySelector('.progress');
+  bar.hidden = value === undefined;
+  status.querySelector('.progress-bar').style.width = value == null ? '15%' : Math.round(value * 100) + '%';
+}
+events.addEventListener('progress', e => showStatus(e.detail.text, e.detail.value));
+events.addEventListener('catalog', async () => { await loadState(); if (!viewerOpen()) route(); });
+let redrawTimer;
+events.addEventListener('file', async e => {
+  const old = thumbUrls.get(e.detail.id);
+  if (old) URL.revokeObjectURL(old);
+  thumbUrls.delete(e.detail.id);
+  await loadState();
+  clearTimeout(redrawTimer);
+  redrawTimer = setTimeout(() => { if (!viewerOpen()) route(); }, 300);
+});
+
+async function runSync(manual) {
+  if (isRunning()) return;
+  $('syncBtn').classList.add('spinning');
+  try {
+    const r = await sync();
+    status.hidden = true;
+    await loadState();
+    if (!viewerOpen()) route();
+    if (r.failed.length) {
+      showStatus(`Nie udało się pobrać: ${r.failed.filter(n => n !== '…').join(', ')}. Spróbuj ponownie później.`, undefined, true);
+    } else if (r.added || r.removed) {
+      toast(`Zsynchronizowano: ${r.added} ${plural(r.added, 'nowa/zmieniona', 'nowe/zmienione', 'nowych/zmienionych')}, ${r.removed} ${plural(r.removed, 'usunięta', 'usunięte', 'usuniętych')}`);
+    } else if (manual) {
+      toast('Wszystko aktualne ✔');
+    }
+  } catch (e) {
+    console.error(e);
+    if (manual) showStatus(e.message, undefined, true);
+    else status.hidden = true;
+  } finally {
+    $('syncBtn').classList.remove('spinning');
+  }
+}
+status.onclick = () => { if (status.classList.contains('error')) status.hidden = true; };
+$('syncBtn').onclick = () => runSync(true);
+
+async function autoSync() {
+  if (!getConfig() || !navigator.onLine || isRunning()) return;
+  const last = (await db.get('kv', 'lastSync')) || 0;
+  if (Date.now() - last > AUTO_SYNC_EVERY) runSync(false);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
+window.addEventListener('online', autoSync);
+setInterval(autoSync, 15 * 60 * 1000);
+
+// ---------- Start ----------
+(async () => {
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  await loadState();
+  await route();
+  autoSync();
+  if ('serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading || viewerOpen() || !hadController) return;
+      reloading = true;
+      location.reload();
+    });
+  }
+})();

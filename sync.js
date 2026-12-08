@@ -1,0 +1,138 @@
+// Synchronizacja: pobiera listę instrukcji ze skryptu Google i ściąga nowe/zmienione PDF-y
+// do pamięci urządzenia. Usunięte z Dysku instrukcje znikają też z urządzenia.
+import * as db from './db.js';
+import { makeThumbnail } from './pdfjs.js';
+
+export const events = new EventTarget();
+const emit = (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail }));
+
+// ---- Ustawienia połączenia (zapisane na tym urządzeniu) ----
+export function getConfig() {
+  try { return JSON.parse(localStorage.getItem('config')) || null; } catch { return null; }
+}
+export function setConfig(cfg) {
+  if (cfg) localStorage.setItem('config', JSON.stringify(cfg));
+  else localStorage.removeItem('config');
+}
+
+// ---- Komunikacja ze skryptem Google (albo z danymi demo) ----
+async function callScript(cfg, params) {
+  const url = new URL(cfg.url);
+  for (const [k, v] of Object.entries({ ...params, key: cfg.key })) url.searchParams.set(k, v);
+  let res;
+  try {
+    res = await fetch(url, { redirect: 'follow' });
+  } catch {
+    throw new Error('Brak połączenia z internetem albo zły adres skryptu.');
+  }
+  if (!res.ok) throw new Error('Skrypt Google odpowiedział błędem (' + res.status + ').');
+  let data;
+  try { data = await res.json(); } catch {
+    throw new Error('Skrypt Google nie zwrócił danych. Sprawdź, czy jest wdrożony z dostępem „Każdy”.');
+  }
+  if (!data.ok) throw new Error(data.error || 'Nieznany błąd skryptu.');
+  return data;
+}
+
+async function fetchList(cfg) {
+  if (cfg.demo) {
+    const res = await fetch('demo/catalog.json', { cache: 'no-store' });
+    return res.json();
+  }
+  return callScript(cfg, { action: 'list' });
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function downloadFile(cfg, file, onProgress) {
+  if (cfg.demo) {
+    const res = await fetch('demo/files/' + file.id + '.pdf', { cache: 'no-store' });
+    if (!res.ok) throw new Error('Nie udało się pobrać pliku demo.');
+    onProgress(1);
+    return res.blob();
+  }
+  const parts = [];
+  let start = 0, total = Infinity;
+  while (start < total) {
+    const r = await callScript(cfg, { action: 'chunk', id: file.id, start });
+    total = r.total;
+    const bytes = b64ToBytes(r.data);
+    if (!bytes.length && start < total) throw new Error('Pusty fragment pliku.');
+    parts.push(bytes);
+    start += bytes.length;
+    onProgress(total ? start / total : 1);
+  }
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+// ---- Główna funkcja synchronizacji ----
+let running = null;
+export function isRunning() { return !!running; }
+
+export function sync() {
+  if (!running) running = doSync().finally(() => { running = null; });
+  return running;
+}
+
+async function doSync() {
+  const cfg = getConfig();
+  if (!cfg) throw new Error('Aplikacja nie jest jeszcze połączona z Dyskiem. Otwórz Ustawienia.');
+  if (!navigator.onLine) throw new Error('Brak internetu. Synchronizacja będzie możliwa po połączeniu z Wi-Fi.');
+
+  emit('progress', { text: 'Sprawdzam listę instrukcji…', value: null });
+  const list = await fetchList(cfg);
+  const catalog = { generatedAt: list.generatedAt || Date.now(), sets: list.sets || [] };
+  await db.put('kv', 'catalog', catalog);
+  emit('catalog');
+
+  const downloaded = (await db.get('kv', 'downloaded')) || {};
+  const all = catalog.sets.flatMap(s => s.files);
+  const wanted = new Set(all.map(f => f.id));
+
+  // Usuń z urządzenia instrukcje, których nie ma już na Dysku.
+  let removed = 0;
+  for (const id of Object.keys(downloaded)) {
+    if (!wanted.has(id)) {
+      await db.del('files', id);
+      await db.del('thumbs', id);
+      delete downloaded[id];
+      removed++;
+    }
+  }
+  await db.put('kv', 'downloaded', downloaded);
+
+  // Pobierz nowe i zmienione.
+  const todo = all.filter(f => downloaded[f.id] !== f.modified);
+  const totalBytes = todo.reduce((n, f) => n + (f.size || 1), 0) || 1;
+  let doneBytes = 0, failed = [];
+  for (let i = 0; i < todo.length; i++) {
+    const f = todo[i];
+    const label = `Pobieram ${i + 1} z ${todo.length}: ${f.name}`;
+    try {
+      const blob = await downloadFile(cfg, f, p =>
+        emit('progress', { text: label, value: (doneBytes + p * (f.size || 1)) / totalBytes }));
+      await db.put('files', f.id, blob);
+      try {
+        const thumb = await makeThumbnail(blob);
+        if (thumb) await db.put('thumbs', f.id, thumb);
+      } catch (e) { console.warn('Miniaturka nie powstała', f.name, e); }
+      downloaded[f.id] = f.modified;
+      await db.put('kv', 'downloaded', downloaded);
+      emit('file', { id: f.id });
+    } catch (e) {
+      console.error(e);
+      failed.push(f.name);
+      if (/internet|połączenia/i.test(e.message)) { failed.push('…'); break; }
+    }
+    doneBytes += f.size || 1;
+  }
+
+  const result = { added: todo.length - failed.length, removed, failed, at: Date.now() };
+  if (!failed.length) await db.put('kv', 'lastSync', result.at);
+  return result;
+}

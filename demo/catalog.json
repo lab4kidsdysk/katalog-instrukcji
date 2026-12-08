@@ -1,0 +1,114 @@
+{
+ "generatedAt": 1796728143547,
+ "sets": [
+  {
+   "id": "zestaw-podstawowy",
+   "name": "Zestaw podstawowy",
+   "files": [
+    {
+     "id": "demo01",
+     "name": "Samochodzik",
+     "size": 38917,
+     "modified": 1765000000001,
+     "pieces": 194
+    },
+    {
+     "id": "demo02",
+     "name": "Wiatrak",
+     "size": 34940,
+     "modified": 1765000000002,
+     "pieces": 596
+    },
+    {
+     "id": "demo03",
+     "name": "Robot tancerz",
+     "size": 32782,
+     "modified": 1765000000003,
+     "pieces": 490
+    },
+    {
+     "id": "demo04",
+     "name": "Dźwig",
+     "size": 37503,
+     "modified": 1765000000004,
+     "pieces": null
+    },
+    {
+     "id": "demo05",
+     "name": "Sortownik kolorów",
+     "size": 36187,
+     "modified": 1765000000005,
+     "pieces": 126
+    }
+   ]
+  },
+  {
+   "id": "zestaw-zaawansowany",
+   "name": "Zestaw zaawansowany",
+   "files": [
+    {
+     "id": "demo06",
+     "name": "Ramię robota",
+     "size": 35107,
+     "modified": 1765000000006,
+     "pieces": 466
+    },
+    {
+     "id": "demo07",
+     "name": "Pojazd gąsienicowy",
+     "size": 35154,
+     "modified": 1765000000007,
+     "pieces": 555
+    },
+    {
+     "id": "demo08",
+     "name": "Robot sumo",
+     "size": 34854,
+     "modified": 1765000000008,
+     "pieces": 268
+    },
+    {
+     "id": "demo09",
+     "name": "Drukarka 2D",
+     "size": 36198,
+     "modified": 1765000000009,
+     "pieces": 441
+    }
+   ]
+  },
+  {
+   "id": "zestaw-dla-najmlodszych",
+   "name": "Zestaw dla najmłodszych",
+   "files": [
+    {
+     "id": "demo10",
+     "name": "Żabka",
+     "size": 32956,
+     "modified": 1765000000010,
+     "pieces": 484
+    },
+    {
+     "id": "demo11",
+     "name": "Helikopter",
+     "size": 36328,
+     "modified": 1765000000011,
+     "pieces": 82
+    },
+    {
+     "id": "demo12",
+     "name": "Krokodyl",
+     "size": 39063,
+     "modified": 1765000000012,
+     "pieces": 88
+    },
+    {
+     "id": "demo13",
+     "name": "Satelita",
+     "size": 36301,
+     "modified": 1765000000013,
+     "pieces": 335
+    }
+   ]
+  }
+ ]
+}

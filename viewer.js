@@ -1,0 +1,142 @@
+// Przeglądarka PDF: jedna strona na ekranie, przyciski/przesunięcie palcem, powiększanie.
+import { openPdf } from './pdfjs.js';
+import * as db from './db.js';
+
+const $ = id => document.getElementById(id);
+const el = {
+  root: $('viewer'), title: $('vTitle'), stage: $('vStage'), canvas: $('vCanvas'),
+  prev: $('vPrev'), next: $('vNext'), page: $('vPage'), slider: $('vSlider'),
+  zin: $('vZoomIn'), zout: $('vZoomOut'), close: $('vClose'),
+};
+const ZOOMS = [1, 1.5, 2, 3];
+
+let doc = null, fileId = null, pageNum = 1, zoomIdx = 0, renderTask = null, onCloseCb = null;
+
+export function isOpen() { return !el.root.hidden; }
+
+export async function openViewer(file, blob, onClose) {
+  onCloseCb = onClose;
+  fileId = file.id;
+  el.title.textContent = file.name;
+  el.root.hidden = false;
+  document.body.style.overflow = 'hidden';
+  zoomIdx = 0;
+  const pages = (await db.get('kv', 'pages')) || {};
+  doc = await openPdf(new Uint8Array(await blob.arrayBuffer()));
+  pageNum = Math.min(pages[fileId] || 1, doc.numPages);
+  el.slider.max = doc.numPages;
+  await render();
+}
+
+export function closeViewer() {
+  if (!isOpen()) return;
+  el.root.hidden = true;
+  document.body.style.overflow = '';
+  if (renderTask) renderTask.cancel();
+  if (doc) doc.close();
+  doc = null;
+  const ctx = el.canvas.getContext('2d');
+  el.canvas.width = el.canvas.height = 0;
+  ctx && ctx.reset && ctx.reset();
+  if (onCloseCb) onCloseCb();
+}
+
+async function render() {
+  if (!doc) return;
+  const n = pageNum;
+  el.page.textContent = `${n} / ${doc.numPages}`;
+  el.slider.value = n;
+  el.prev.disabled = n <= 1;
+  el.next.disabled = n >= doc.numPages;
+  el.zout.disabled = zoomIdx === 0;
+  el.zin.disabled = zoomIdx === ZOOMS.length - 1;
+  el.stage.style.touchAction = zoomIdx ? 'pan-x pan-y' : 'none';
+  savePage(n);
+
+  const page = await doc.getPage(n);
+  if (n !== pageNum || !doc) return;
+  const vp1 = page.getViewport({ scale: 1 });
+  const W = el.stage.clientWidth - 16, H = el.stage.clientHeight - 16;
+  const fit = Math.min(W / vp1.width, H / vp1.height) * ZOOMS[zoomIdx];
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let scale = fit * dpr;
+  const maxPixels = 16e6;
+  if (vp1.width * vp1.height * scale * scale > maxPixels) scale = Math.sqrt(maxPixels / (vp1.width * vp1.height));
+  const viewport = page.getViewport({ scale });
+
+  if (renderTask) renderTask.cancel();
+  const off = document.createElement('canvas');
+  off.width = Math.floor(viewport.width);
+  off.height = Math.floor(viewport.height);
+  renderTask = page.render({ canvas: off, viewport });
+  try { await renderTask.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') return; throw e; }
+  renderTask = null;
+  if (n !== pageNum) return;
+  el.canvas.width = off.width;
+  el.canvas.height = off.height;
+  el.canvas.getContext('2d').drawImage(off, 0, 0);
+  el.canvas.style.width = Math.floor(vp1.width * fit) + 'px';
+  el.canvas.style.height = Math.floor(vp1.height * fit) + 'px';
+}
+
+let saveTimer;
+function savePage(n) {
+  clearTimeout(saveTimer);
+  const id = fileId;
+  saveTimer = setTimeout(async () => {
+    const pages = (await db.get('kv', 'pages')) || {};
+    pages[id] = n;
+    await db.put('kv', 'pages', pages);
+  }, 400);
+}
+
+function go(delta) {
+  if (!doc) return;
+  const n = Math.max(1, Math.min(doc.numPages, pageNum + delta));
+  if (n === pageNum) return;
+  pageNum = n;
+  el.stage.scrollTo(0, 0);
+  render();
+}
+function zoom(delta) {
+  const z = Math.max(0, Math.min(ZOOMS.length - 1, zoomIdx + delta));
+  if (z === zoomIdx) return;
+  zoomIdx = z;
+  render();
+}
+
+el.prev.onclick = () => go(-1);
+el.next.onclick = () => go(1);
+el.zin.onclick = () => zoom(1);
+el.zout.onclick = () => zoom(-1);
+el.close.onclick = () => history.back();
+el.slider.oninput = () => { el.page.textContent = `${el.slider.value} / ${doc?.numPages || 1}`; };
+el.slider.onchange = () => { pageNum = Number(el.slider.value); render(); };
+
+document.addEventListener('keydown', e => {
+  if (!isOpen()) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(1); }
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+  if (e.key === '+' || e.key === '=') zoom(1);
+  if (e.key === '-') zoom(-1);
+  if (e.key === 'Escape') history.back();
+});
+
+// Przesuwanie palcem w lewo/prawo = następna/poprzednia strona (gdy nie ma powiększenia).
+let sx = null, sy = null;
+el.stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; });
+el.stage.addEventListener('pointerup', e => {
+  if (sx === null || zoomIdx !== 0) return;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  sx = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+});
+// Dwukrotne stuknięcie = powiększ / wróć do całej strony.
+el.stage.addEventListener('dblclick', () => { zoomIdx = zoomIdx ? 0 : 2; render(); });
+
+let resizeTimer;
+window.addEventListener('resize', () => {
+  if (!isOpen()) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(render, 150);
+});
