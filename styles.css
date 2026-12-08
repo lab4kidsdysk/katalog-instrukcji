@@ -126,6 +126,7 @@ main { padding: 22px 16px 48px; max-width: 1400px; margin: 0 auto; }
 }
 .thumb svg { width: 48px; height: 48px; }
 .tile-body { padding: 12px 14px 14px; }
+.grid.small > .tile { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .tile-title { font-weight: 700; line-height: 1.25; word-break: break-word; }
 .tile-sub { color: var(--muted); font-size: .85rem; margin-top: 4px; font-weight: 600; }
 
@@ -239,16 +240,19 @@ main { padding: 22px 16px 48px; max-width: 1400px; margin: 0 auto; }
 
 /* ---------- Suwak szybkiego przewijania listy ---------- */
 .fast-scroll {
-  position: fixed; z-index: 9; right: 4px; top: 86px; bottom: 16px; width: 28px;
-  touch-action: none; user-select: none;
+  position: fixed; z-index: 9; right: 0; top: 80px; bottom: 12px; width: 48px;
+  touch-action: none; user-select: none; cursor: grab;
 }
 .fs-thumb {
-  position: absolute; right: 2px; width: 10px; height: 56px; border-radius: 999px;
-  background: rgba(0,0,0,.28); transition: width .15s, background .15s, opacity .3s;
+  position: absolute; top: 0; right: 6px; width: 12px; height: 72px; border-radius: 999px;
+  background: rgba(0,0,0,.30); will-change: transform;
+  transition: width .12s, background .12s;
+  box-shadow: 0 1px 4px rgba(0,0,0,.15);
 }
-.fast-scroll:hover .fs-thumb, .fast-scroll.active .fs-thumb { width: 14px; background: var(--blue); }
+.fast-scroll:hover .fs-thumb, .fast-scroll.active .fs-thumb { width: 16px; background: var(--blue); }
+.fast-scroll.active { cursor: grabbing; }
 .fs-label {
-  position: absolute; right: 26px; top: 50%; transform: translateY(-50%);
+  position: absolute; right: 28px; top: 50%; transform: translateY(-50%);
   background: rgba(20,20,20,.9); color: #fff; font-weight: 700; font-size: .85rem;
   padding: 6px 12px; border-radius: 10px; white-space: nowrap; max-width: 60vw;
   overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .12s; pointer-events: none;

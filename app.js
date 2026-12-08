@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.11.1';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -373,38 +373,49 @@ $('backBtn').onclick = () => {
 $('settingsBtn').onclick = () => { location.hash = '#/settings'; };
 
 // ---------- Suwak szybkiego przewijania (długie listy, np. na telefonie) ----------
+// Płynność: maksymalnie jedno przewinięcie na klatkę ekranu, uchwyt idzie za palcem,
+// a nazwa instrukcji liczona jednym, tanim zapytaniem.
 const fsEl = $('fastScroll'), fsThumb = fsEl.querySelector('.fs-thumb'), fsLabel = fsEl.querySelector('.fs-label');
-let fsDragging = false, fsRaf = 0;
-function updateFastScroll() {
-  const doc = document.documentElement;
-  const scrollable = doc.scrollHeight - window.innerHeight;
-  const show = !viewerOpen() && scrollable > window.innerHeight * 0.8;
-  fsEl.hidden = !show;
-  if (!show) return;
-  const track = fsEl.clientHeight - fsThumb.offsetHeight;
-  fsThumb.style.top = (track * Math.min(1, window.scrollY / scrollable)) + 'px';
-}
-function fsLabelText() {
-  const top = $('fastScroll').getBoundingClientRect().top;
-  for (const t of view.querySelectorAll('.tile')) {
-    if (t.getBoundingClientRect().bottom > top + 10) return t.querySelector('.tile-title')?.textContent || '';
-  }
-  return '';
-}
-function fsScrollTo(clientY) {
+let fsDragging = false, fsRaf = 0, fsY = 0, fsGrab = 0, fsPending = false;
+function fsMetrics() {
   const r = fsEl.getBoundingClientRect();
-  const f = Math.min(1, Math.max(0, (clientY - r.top - fsThumb.offsetHeight / 2) / (r.height - fsThumb.offsetHeight)));
-  window.scrollTo(0, f * (document.documentElement.scrollHeight - window.innerHeight));
-  updateFastScroll();
-  fsLabel.textContent = fsLabelText();
+  return { top: r.top, track: r.height - fsThumb.offsetHeight, scrollable: document.documentElement.scrollHeight - window.innerHeight };
 }
+function setThumb(px) { fsThumb.style.transform = `translateY(${px}px)`; }
+function updateFastScroll() {
+  const m = fsMetrics();
+  const show = !viewerOpen() && m.scrollable > window.innerHeight * 0.8;
+  fsEl.hidden = !show;
+  if (show && !fsDragging) setThumb(m.track * Math.min(1, window.scrollY / m.scrollable));
+}
+function fsFrame() {
+  fsPending = false;
+  const m = fsMetrics();
+  const px = Math.min(m.track, Math.max(0, fsY - m.top - fsGrab));
+  setThumb(px);
+  window.scrollTo(0, (px / m.track) * m.scrollable);
+  let hit = null;
+  for (const dy of [30, 90, 160]) {
+    for (const fx of [0.25, 0.5]) {
+      hit = document.elementFromPoint(window.innerWidth * fx, m.top + dy)?.closest('.tile');
+      if (hit) break;
+    }
+    if (hit) break;
+  }
+  const name = hit?.querySelector('.tile-title')?.textContent;
+  if (name && fsLabel.textContent !== name) fsLabel.textContent = name;
+}
+function fsQueue(y) { fsY = y; if (!fsPending) { fsPending = true; requestAnimationFrame(fsFrame); } }
 fsEl.addEventListener('pointerdown', e => {
   e.preventDefault();
   fsEl.setPointerCapture(e.pointerId);
+  const t = fsThumb.getBoundingClientRect();
+  // Złapany za uchwyt – trzymaj go w tym samym miejscu pod palcem; kliknięcie w tor – wyśrodkuj.
+  fsGrab = (e.clientY >= t.top && e.clientY <= t.bottom) ? e.clientY - t.top : t.height / 2;
   fsDragging = true; fsEl.classList.add('active');
-  fsScrollTo(e.clientY);
+  fsQueue(e.clientY);
 });
-fsEl.addEventListener('pointermove', e => { if (fsDragging) fsScrollTo(e.clientY); });
+fsEl.addEventListener('pointermove', e => { if (fsDragging) fsQueue(e.clientY); });
 const fsEnd = () => { fsDragging = false; fsEl.classList.remove('active'); };
 fsEl.addEventListener('pointerup', fsEnd);
 fsEl.addEventListener('pointercancel', fsEnd);
