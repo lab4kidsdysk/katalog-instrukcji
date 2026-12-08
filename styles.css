@@ -249,7 +249,9 @@ main { padding: 22px 16px 48px; max-width: 1400px; margin: 0 auto; }
   transition: width .12s, background .12s;
   box-shadow: 0 1px 4px rgba(0,0,0,.15);
 }
-.fast-scroll:hover .fs-thumb, .fast-scroll.active .fs-thumb { width: 16px; background: var(--blue); }
+/* Na dotyku „:hover” zostaje po puszczeniu palca, więc podświetlamy tylko podczas trzymania */
+.fast-scroll.active .fs-thumb { width: 16px; background: var(--blue); }
+@media (hover: hover) and (pointer: fine) { .fast-scroll:hover .fs-thumb { width: 16px; background: var(--blue); } }
 .fast-scroll.active { cursor: grabbing; }
 .fs-label {
   position: absolute; right: 28px; top: 50%; transform: translateY(-50%);
