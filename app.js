@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.10.1';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -215,7 +215,7 @@ async function renderSet(setId) {
     $('list').innerHTML = files.length ? files.map((f, i) => {
       const ok = downloaded[f.id] === f.modified;
       return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
-        <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div>
+        <div class="thumb"><div class="inner" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div></div>
         <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
         <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
         ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
