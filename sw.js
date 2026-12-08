@@ -1,6 +1,6 @@
 // Service worker: zapisuje pliki aplikacji w pamięci urządzenia, żeby otwierała się bez internetu.
 // Po każdej zmianie w plikach aplikacji podnieś numer wersji poniżej.
-const VERSION = 'v1.5.3';
+const VERSION = 'v1.5.4';
 const CACHE = 'katalog-app-' + VERSION;
 
 const CORE = [
