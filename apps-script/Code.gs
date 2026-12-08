@@ -185,12 +185,16 @@ function findCover_(folder) {
     if (file.isTrashed()) continue;
     const mime = file.getMimeType();
     if (!/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(mime)) continue;
-    const preferred = /ok(ł|l)adka|logo|cover/i.test(file.getName());
-    if (!best || (preferred && !best.preferred)) {
-      best = { id: file.getId(), mime: mime, modified: file.getLastUpdated().getTime(), preferred: preferred };
+    const name = file.getName();
+    const preferred = /ok(ł|l)adka|logo|cover/i.test(name);
+    // Zawsze ten sam wybór (Dysk zwraca pliki w losowej kolejności): najpierw „okładka/logo”,
+    // potem alfabetycznie po nazwie.
+    if (!best || (preferred && !best.preferred) ||
+        (preferred === best.preferred && name.localeCompare(best.name) < 0)) {
+      best = { id: file.getId(), mime: mime, modified: file.getLastUpdated().getTime(), preferred: preferred, name: name };
     }
   }
-  if (best) delete best.preferred;
+  if (best) { delete best.preferred; delete best.name; }
   return best;
 }
 

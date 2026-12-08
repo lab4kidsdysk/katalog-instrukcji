@@ -3,8 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.12.0';
-const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
+const APP_VERSION = '1.13.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -477,41 +476,39 @@ async function runSync(manual) {
 status.onclick = () => { if (status.classList.contains('error')) status.hidden = true; };
 $('syncBtn').onclick = () => runSync(true);
 
-// Sprawdź, czy na serwerze jest nowa wersja aplikacji (przy każdym powrocie do aplikacji).
-let swReg = null;
-function checkAppUpdate() {
-  if (swReg && navigator.onLine) swReg.update().catch(() => {});
-}
-
-async function autoSync() {
-  checkAppUpdate();
-  if (!getConfig() || !navigator.onLine || isRunning()) return;
-  const last = (await db.get('kv', 'lastSync')) || 0;
-  if (Date.now() - last > AUTO_SYNC_EVERY) runSync(false);
-}
+// ---------- Start aplikacji ----------
+// Aktualizacja aplikacji i synchronizacja z Dyskiem dzieją się TYLKO przy uruchomieniu aplikacji
+// (albo po naciśnięciu „Synchronizuj”). Najpierw sprawdzamy nową wersję aplikacji – jeśli jest,
+// aplikacja przeładuje się sama, a synchronizacja ruszy już w nowej wersji.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { autoSync(); setTimeout(backfillPageCounts, 1500); }
+  if (document.visibilityState === 'visible') setTimeout(backfillPageCounts, 1500);
 });
-window.addEventListener('online', autoSync);
-setInterval(autoSync, 15 * 60 * 1000);
 
-// ---------- Start ----------
+async function checkAppUpdateOnLaunch() {
+  if (!('serviceWorker' in navigator)) return false;
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading || viewerOpen() || !hadController) return;
+    reloading = true;
+    location.reload();
+  });
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    if (!hadController || !navigator.onLine) return false;
+    await Promise.race([reg.update(), new Promise(r => setTimeout(r, 5000))]);
+    return !!(reg.installing || reg.waiting); // jest nowa wersja – zaraz przeładowanie
+  } catch (e) {
+    console.warn('SW', e);
+    return false;
+  }
+}
+
 (async () => {
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   await loadState();
   await route();
-  autoSync();
   setTimeout(backfillPageCounts, 1500);
-  if ('serviceWorker' in navigator) {
-    const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-      .then(r => { swReg = r; checkAppUpdate(); })
-      .catch(e => console.warn('SW', e));
-    let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading || viewerOpen() || !hadController) return;
-      reloading = true;
-      location.reload();
-    });
-  }
+  const updating = await checkAppUpdateOnLaunch();
+  if (!updating && getConfig() && navigator.onLine) runSync(false);
 })();

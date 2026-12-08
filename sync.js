@@ -139,7 +139,6 @@ async function doSync() {
     }
     if (have && have.id === c.id && have.modified === c.modified) continue;
     try {
-      emit('progress', { text: 'Pobieram okładkę: ' + s.name, value: null });
       const blob = await downloadFile(cfg, c, () => {});
       await db.put('thumbs', 'cover:' + s.id, blob);
       covers[s.id] = { id: c.id, modified: c.modified };
