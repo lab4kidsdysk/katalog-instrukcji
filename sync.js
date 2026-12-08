@@ -138,6 +138,22 @@ async function doSync() {
   }
   await db.put('kv', 'covers', covers);
 
+  // Zmieniona w arkuszu „Strona okładki” → nowa miniaturka z już pobranego pliku (bez internetu).
+  const thumbPages = (await db.get('kv', 'thumbPages')) || {};
+  for (const f of all) {
+    if (downloaded[f.id] !== f.modified) continue;
+    if ((thumbPages[f.id] ?? null) === (f.coverPage ?? null)) continue;
+    try {
+      const blob = await db.get('files', f.id);
+      if (!blob) continue;
+      emit('progress', { text: 'Odświeżam miniaturkę: ' + f.name, value: null });
+      const { thumb } = await makeThumbnail(blob, f.coverPage ?? null);
+      if (thumb) await db.put('thumbs', f.id, thumb);
+      await setThumbPage(f.id, f.coverPage ?? null);
+      emit('file', { id: f.id });
+    } catch (e) { console.warn('Miniaturka', f.name, e); }
+  }
+
   // Pobierz nowe i zmienione.
   const todo = all.filter(f => downloaded[f.id] !== f.modified);
   const totalBytes = todo.reduce((n, f) => n + (f.size || 1), 0) || 1;
@@ -166,22 +182,6 @@ async function doSync() {
       if (/internet|połączenia/i.test(e.message)) { failed.push('…'); break; }
     }
     doneBytes += f.size || 1;
-  }
-
-  // Zmieniona w arkuszu „Strona okładki” → nowa miniaturka z już pobranego pliku (bez internetu).
-  const thumbPages = (await db.get('kv', 'thumbPages')) || {};
-  for (const f of all) {
-    if (downloaded[f.id] !== f.modified) continue;
-    if ((thumbPages[f.id] ?? null) === (f.coverPage ?? null)) continue;
-    try {
-      const blob = await db.get('files', f.id);
-      if (!blob) continue;
-      emit('progress', { text: 'Odświeżam miniaturkę: ' + f.name, value: null });
-      const { thumb } = await makeThumbnail(blob, f.coverPage ?? null);
-      if (thumb) await db.put('thumbs', f.id, thumb);
-      await setThumbPage(f.id, f.coverPage ?? null);
-      emit('file', { id: f.id });
-    } catch (e) { console.warn('Miniaturka', f.name, e); }
   }
 
   failed.push(...coverFailed);
