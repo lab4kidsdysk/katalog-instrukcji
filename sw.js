@@ -1,11 +1,12 @@
 // Service worker: zapisuje pliki aplikacji w pamięci urządzenia, żeby otwierała się bez internetu.
 // Po każdej zmianie w plikach aplikacji podnieś numer wersji poniżej.
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.0';
 const CACHE = 'katalog-app-' + VERSION;
 
 const CORE = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'sync.js', 'viewer.js', 'pdfjs.js',
-  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
+  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png', 'icons/favicon-48.png',
+  'fonts/quicksand-latin-wght-normal.woff2', 'fonts/quicksand-latin-ext-wght-normal.woff2',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
   'vendor/pdfjs/wasm/openjpeg.wasm', 'vendor/pdfjs/wasm/openjpeg_nowasm_fallback.js',
   'vendor/pdfjs/wasm/jbig2.wasm', 'vendor/pdfjs/wasm/jbig2_nowasm_fallback.js',

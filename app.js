@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -76,7 +76,8 @@ async function renderHome() {
   if (!cfg) {
     view.innerHTML = `
       <div class="panel">
-        <h2>Witaj! 👋</h2>
+        <img class="welcome-logo" src="icons/logo.png" alt="Lab4Kids">
+        <h2>Witaj w katalogu instrukcji! 👋</h2>
         <p>Ta aplikacja pokazuje instrukcje PDF z Waszego Dysku Google i trzyma je w pamięci urządzenia, więc działają także bez internetu.</p>
         <p>Najpierw trzeba ją połączyć z Dyskiem. Najprościej: otwórz na tym urządzeniu <b>link konfiguracyjny</b>, który dostałeś. Możesz też wpisać dane ręcznie w Ustawieniach.</p>
         <button class="btn" id="goSettings">Otwórz ustawienia</button>
@@ -95,10 +96,10 @@ async function renderHome() {
   const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
   view.innerHTML = `
     <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · ostatnia synchronizacja: ${fmtDate(lastSync)}</p>
-    <div class="grid">${catalog.sets.map(s => {
+    <div class="grid">${catalog.sets.map((s, i) => {
       const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
       const cover = s.files.find(f => downloaded[f.id]);
-      return `<button class="tile" data-set="${esc(s.id)}">
+      return `<button class="tile set c${i % 4}" data-set="${esc(s.id)}">
         <div class="thumb" ${cover ? `data-thumb="${esc(cover.id)}"` : ''}>${ICON_BRICK}</div>
         <div class="tile-body"><div class="tile-title">${esc(s.name)}</div>
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
@@ -124,7 +125,7 @@ async function renderSet(setId) {
         <option value="newest">Najnowsze</option>
       </select>
     </div>
-    <div class="grid small" id="list"></div>`;
+    <div class="grid small accent-c${catalog.sets.indexOf(set) % 4}" id="list"></div>`;
   $('sort').value = sort;
   const draw = () => {
     const q = $('q').value.trim().toLowerCase();
@@ -180,14 +181,14 @@ async function renderSettings() {
       <h2>Link konfiguracyjny dla innych urządzeń</h2>
       <p>Otwórz ten link w Chrome na każdym tablecie i laptopie, a aplikacja sama się skonfiguruje. <b>Nie udostępniaj go poza firmą</b> – kto ma link, ma dostęp do instrukcji.</p>
       <input type="text" id="link" value="${esc(link)}" readonly>
-      <button class="btn secondary" id="copy">Kopiuj link</button>
+      <button class="btn ghost" id="copy">Kopiuj link</button>
     </div>` : ''}
     <div class="panel">
       <h2>Pamięć urządzenia</h2>
       <p>Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
       <p>${usage}</p>
       <p>Pobrane instrukcje: ${Object.keys(downloaded).length}</p>
-      <button class="btn secondary" id="wipe">Usuń pobrane instrukcje z urządzenia</button>
+      <button class="btn ghost" id="wipe">Usuń pobrane instrukcje z urządzenia</button>
       <p class="meta" style="margin-top:14px">Wersja aplikacji: ${APP_VERSION}</p>
     </div>`;
   $('save').onclick = async () => {
