@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.5.3';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -236,6 +236,7 @@ async function renderSettings() {
       <p>Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
       <p>${usage}</p>
       <p>Pobrane instrukcje: ${Object.keys(downloaded).length}</p>
+      <p>Okładki zestawów: ${coverInfo()}</p>
       <button class="btn ghost" id="wipe">Usuń pobrane instrukcje z urządzenia</button>
       <p class="meta" style="margin-top:14px">Wersja aplikacji: ${APP_VERSION}</p>
     </div>`;
@@ -257,6 +258,16 @@ async function renderSettings() {
     if (!confirm('Usunąć wszystkie pobrane instrukcje z tego urządzenia? Pobiorą się ponownie przy następnej synchronizacji.')) return;
     await wipe(true);
   };
+}
+
+// Diagnostyka okładek: stary skrypt w ogóle nie wysyła pola „cover”.
+function coverInfo() {
+  const sets = catalog?.sets || [];
+  if (!sets.length) return 'brak danych (zsynchronizuj)';
+  if (!sets.some(s => 'cover' in s)) return '<b>skrypt Google jest w starej wersji</b> – wdróż nową wersję skryptu i zsynchronizuj';
+  const onDrive = sets.filter(s => s.cover).length;
+  const here = sets.filter(s => covers[s.id]).length;
+  return `na Dysku ${onDrive} z ${sets.length}, pobrane na to urządzenie: ${here}`;
 }
 
 async function wipe(showToast) {
