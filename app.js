@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.11.1';
+const APP_VERSION = '1.11.2';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -384,7 +384,8 @@ function fsMetrics() {
 function setThumb(px) { fsThumb.style.transform = `translateY(${px}px)`; }
 function updateFastScroll() {
   const m = fsMetrics();
-  const show = !viewerOpen() && m.scrollable > window.innerHeight * 0.8;
+  // Tylko na liście instrukcji w zestawie (na stronie głównej i w ustawieniach wystarczy zwykłe przewijanie).
+  const show = !viewerOpen() && location.hash.startsWith('#/set/') && m.scrollable > window.innerHeight * 0.8;
   fsEl.hidden = !show;
   if (show && !fsDragging) setThumb(m.track * Math.min(1, window.scrollY / m.scrollable));
 }
