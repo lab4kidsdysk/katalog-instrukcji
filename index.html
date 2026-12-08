@@ -52,10 +52,19 @@
         <svg viewBox="0 0 24 24"><path d="M8.6 4.6 16 12l-7.4 7.4 1.4 1.4 8.8-8.8L10 3.2z"/></svg>
       </button>
     </div>
+    <div id="vScrub" class="v-scrub" hidden>
+      <canvas id="vScrubCanvas"></canvas>
+      <div id="vScrubLabel" class="v-scrub-label"></div>
+    </div>
     <div id="vProgress" class="v-progress" role="progressbar" aria-label="Postęp w instrukcji">
       <div class="v-progress-bar"></div>
     </div>
   </section>
+
+  <!-- Suwak do szybkiego przewijania długich list -->
+  <div id="fastScroll" class="fast-scroll" hidden>
+    <div class="fs-thumb"><span class="fs-label"></span></div>
+  </div>
 
   <div id="toast" class="toast" hidden></div>
 

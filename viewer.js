@@ -34,6 +34,7 @@ export function closeViewer() {
   if (renderTask) renderTask.cancel();
   if (doc) doc.close();
   doc = null;
+  previewCache.clear();
   const ctx = el.canvas.getContext('2d');
   el.canvas.width = el.canvas.height = 0;
   ctx && ctx.reset && ctx.reset();
@@ -112,13 +113,80 @@ el.prev.onclick = () => go(-1);
 el.next.onclick = () => go(1);
 el.close.onclick = () => history.back();
 el.first.onclick = () => go(-Infinity);
-// Stuknięcie w pasek postępu = skok do tego miejsca w instrukcji.
-el.progress.onclick = e => {
-  if (!doc) return;
+// Pasek postępu: stuknięcie = skok do strony; przytrzymanie i przesuwanie = przewijanie
+// z podglądem strony nad palcem / kursorem.
+const scrub = { el: $('vScrub'), canvas: $('vScrubCanvas'), label: $('vScrubLabel') };
+const previewCache = new Map(); // numer strony -> ImageBitmap/canvas (kilkadziesiąt ostatnich)
+let scrubbing = false, scrubPage = 1, previewTask = null, previewWanted = 0;
+
+function pageFromX(x) {
   const r = el.progress.getBoundingClientRect();
-  const n = Math.round((e.clientX - r.left) / r.width * (doc.numPages - 1)) + 1;
-  go(n - pageNum);
+  const f = Math.min(1, Math.max(0, (x - r.left) / r.width));
+  return Math.round(f * (doc.numPages - 1)) + 1;
+}
+function showScrub(x, n) {
+  const r = el.progress.getBoundingClientRect();
+  const half = scrub.el.offsetWidth / 2 || 80;
+  const left = Math.min(window.innerWidth - half - 8, Math.max(half + 8, x));
+  scrub.el.style.left = left + 'px';
+  scrub.el.style.bottom = (window.innerHeight - r.top + 6) + 'px';
+  scrub.label.textContent = `Strona ${n} z ${doc.numPages}`;
+  const frac = doc.numPages > 1 ? (n - 1) / (doc.numPages - 1) : 1;
+  const shown = Math.max(frac, 0.04);
+  el.bar.style.width = `${(shown * 100).toFixed(2)}%`;
+  el.bar.style.backgroundSize = `${(100 / shown).toFixed(2)}% 100%`;
+  drawPreview(n);
+}
+async function drawPreview(n) {
+  previewWanted = n;
+  const cached = previewCache.get(n);
+  const ctx = scrub.canvas.getContext('2d');
+  if (cached) {
+    scrub.canvas.width = cached.width; scrub.canvas.height = cached.height;
+    ctx.drawImage(cached, 0, 0);
+    return;
+  }
+  if (previewTask) return; // jeden render naraz; po skończeniu dorysujemy najnowszą stronę
+  try {
+    const page = await doc.getPage(n);
+    const vp1 = page.getViewport({ scale: 1 });
+    const w = 200 * Math.min(window.devicePixelRatio || 1, 2);
+    const viewport = page.getViewport({ scale: w / vp1.width });
+    const off = document.createElement('canvas');
+    off.width = Math.round(viewport.width); off.height = Math.round(viewport.height);
+    previewTask = page.render({ canvas: off, viewport });
+    await previewTask.promise;
+    previewCache.set(n, off);
+    if (previewCache.size > 60) previewCache.delete(previewCache.keys().next().value);
+  } catch (e) { /* przerwane – nic nie szkodzi */ }
+  previewTask = null;
+  if (scrubbing) drawPreview(previewWanted);
+}
+
+el.progress.addEventListener('pointerdown', e => {
+  if (!doc) return;
+  e.preventDefault();
+  el.progress.setPointerCapture(e.pointerId);
+  scrubbing = true;
+  scrubPage = pageFromX(e.clientX);
+  scrub.el.hidden = false;
+  showScrub(e.clientX, scrubPage);
+});
+el.progress.addEventListener('pointermove', e => {
+  if (!scrubbing) return;
+  const n = pageFromX(e.clientX);
+  if (n !== scrubPage) { scrubPage = n; }
+  showScrub(e.clientX, n);
+});
+const endScrub = () => {
+  if (!scrubbing) return;
+  scrubbing = false;
+  scrub.el.hidden = true;
+  go(scrubPage - pageNum);
+  if (scrubPage === pageNum) render();
 };
+el.progress.addEventListener('pointerup', endScrub);
+el.progress.addEventListener('pointercancel', endScrub);
 
 document.addEventListener('keydown', e => {
   if (!isOpen()) return;

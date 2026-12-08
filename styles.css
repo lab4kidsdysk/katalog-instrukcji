@@ -228,6 +228,33 @@ main { padding: 22px 16px 48px; max-width: 1400px; margin: 0 auto; }
 .empty { text-align: center; color: var(--muted); padding: 48px 16px; }
 .empty h2 { color: var(--text); }
 
+/* ---------- Podgląd strony przy przewijaniu paskiem postępu ---------- */
+.v-scrub {
+  position: fixed; z-index: 3; transform: translateX(-50%); pointer-events: none;
+  background: #fff; border-radius: 14px; padding: 6px 6px 8px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.25); animation: fadeIn .1s ease-out;
+}
+.v-scrub canvas { display: block; width: 180px; height: auto; border-radius: 8px; background: #f3f4f6; min-height: 100px; }
+.v-scrub-label { text-align: center; font-weight: 700; font-size: .85rem; margin-top: 6px; }
+
+/* ---------- Suwak szybkiego przewijania listy ---------- */
+.fast-scroll {
+  position: fixed; z-index: 9; right: 4px; top: 86px; bottom: 16px; width: 28px;
+  touch-action: none; user-select: none;
+}
+.fs-thumb {
+  position: absolute; right: 2px; width: 10px; height: 56px; border-radius: 999px;
+  background: rgba(0,0,0,.28); transition: width .15s, background .15s, opacity .3s;
+}
+.fast-scroll:hover .fs-thumb, .fast-scroll.active .fs-thumb { width: 14px; background: var(--blue); }
+.fs-label {
+  position: absolute; right: 26px; top: 50%; transform: translateY(-50%);
+  background: rgba(20,20,20,.9); color: #fff; font-weight: 700; font-size: .85rem;
+  padding: 6px 12px; border-radius: 10px; white-space: nowrap; max-width: 60vw;
+  overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .12s; pointer-events: none;
+}
+.fast-scroll.active .fs-label { opacity: 1; }
+
 /* ---------- Animacje (szybkie, tylko przy przejściach między ekranami) ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -282,6 +309,7 @@ main.anim .panel { animation: rise .24s cubic-bezier(.2,.8,.2,1) both; }
 
 /* Pasek postępu: cienka pastylka na środku z płynnym gradientem kolorów Lab4Kids */
 .v-progress {
+  touch-action: none; user-select: none;
   position: absolute; z-index: 2; left: 50%; transform: translateX(-50%);
   width: 66%; bottom: calc(8px + env(safe-area-inset-bottom));
   padding: 10px 0; cursor: pointer;
@@ -303,4 +331,13 @@ main.anim .panel { animation: rise .24s cubic-bezier(.2,.8,.2,1) both; }
   animation: fadeIn .18s ease-out;
   background: rgba(20,20,20,.92); backdrop-filter: blur(8px); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: .95rem; font-weight: 600;
   box-shadow: 0 4px 16px rgba(0,0,0,.3); max-width: 90vw; text-align: center;
+}
+
+/* Telefony: dwie kolumny instrukcji, żeby mniej przewijać */
+@media (max-width: 600px) {
+  main { padding: 16px 12px 40px; }
+  .grid.small { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid.small .tile-body { padding: 10px 10px 12px; }
+  .grid.small .tile-title { font-size: .92rem; }
+  .grid.small .pieces { font-size: .72rem; padding: 3px 8px 3px 6px; }
 }
