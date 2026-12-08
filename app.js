@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -158,15 +158,17 @@ async function renderHome() {
   const lastSync = await db.get('kv', 'lastSync');
   const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
   view.innerHTML = `
-    <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
+    <div class="page-head"><h2>Wybierz zestaw</h2>
+    <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p></div>
     <div class="grid">${orderedSets().map((s, i) => {
       const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
       const first = s.files.find(f => downloaded[f.id]);
       const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
-      return `<button class="tile set c${setStyle(s, i).color}" data-set="${esc(s.id)}">
+      return `<button class="tile set c${setStyle(s, i).color}" data-set="${esc(s.id)}" style="--i:${Math.min(i, 12)}">
         <div class="thumb ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div>
-        <div class="tile-body"><div class="tile-title">${esc(s.name)}</div>
+        <div class="tile-body"><span class="dot"></span><div class="txt"><div class="tile-title">${esc(s.name)}</div>
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
+        <svg class="chev" viewBox="0 0 24 24"><path d="M8.6 4.6 16 12l-7.4 7.4 1.4 1.4 8.8-8.8L10 3.2z"/></svg></div>
       </button>`;
     }).join('')}</div>`;
   view.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { location.hash = '#/set/' + encodeURIComponent(b.dataset.set); });
@@ -181,7 +183,8 @@ async function renderSet(setId) {
   const sort = localStorage.getItem('sort') || 'name';
   view.innerHTML = `
     <div class="toolbar">
-      <input id="q" type="search" placeholder="Szukaj instrukcji…" value="${esc(prev.q)}">
+      <div class="search"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+      <input id="q" type="search" placeholder="Szukaj instrukcji…" value="${esc(prev.q)}"></div>
       <select id="sort" aria-label="Sortowanie">
         <option value="name">Nazwa A–Z</option>
         <option value="piecesAsc">Najmniej elementów (najkrótsze)</option>
@@ -208,9 +211,9 @@ async function renderSet(setId) {
       pagesDesc: (a, b) => (pg(a) === null) - (pg(b) === null) || pg(b) - pg(a) || cmpName(a, b),
       newest: (a, b) => b.modified - a.modified,
     }[s]);
-    $('list').innerHTML = files.length ? files.map(f => {
+    $('list').innerHTML = files.length ? files.map((f, i) => {
       const ok = downloaded[f.id] === f.modified;
-      return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}">
+      return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
         <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div>
         <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
         <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
@@ -221,8 +224,8 @@ async function renderSet(setId) {
     $('list').querySelectorAll('[data-file]').forEach(b => b.onclick = () => { location.hash = '#/view/' + encodeURIComponent(b.dataset.file); });
     fillThumbs();
   };
-  $('q').oninput = draw;
-  $('sort').onchange = () => { localStorage.setItem('sort', $('sort').value); draw(); };
+  $('q').oninput = () => { view.classList.remove('anim'); draw(); };
+  $('sort').onchange = () => { localStorage.setItem('sort', $('sort').value); view.classList.add('anim'); draw(); };
   draw();
   if (prev.focus) $('q').focus();
 }
@@ -327,6 +330,8 @@ async function route() {
   }
 
   if (page !== 'view') view.dataset.set = page === 'set' ? id : '';
+  // Animacja tylko przy przejściu na inny ekran (nie przy odświeżaniu listy w trakcie synchronizacji).
+  if (page !== 'view') { view.classList.toggle('anim', animateNext); animateNext = false; }
   if (page === 'set') return renderSet(id);
   if (page === 'settings') return renderSettings();
   if (page === 'view') {
@@ -345,8 +350,8 @@ async function route() {
   }
   return renderHome();
 }
-let navigatedInApp = false;
-window.addEventListener('hashchange', () => { navigatedInApp = true; route(); });
+let navigatedInApp = false, animateNext = true;
+window.addEventListener('hashchange', () => { navigatedInApp = true; animateNext = true; route(); });
 $('backBtn').onclick = () => {
   if (navigatedInApp) history.back(); else location.replace('#/');
 };

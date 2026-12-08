@@ -77,6 +77,7 @@ async function render() {
   el.canvas.width = off.width;
   el.canvas.height = off.height;
   el.canvas.getContext('2d').drawImage(off, 0, 0);
+  el.canvas.classList.remove('flip'); void el.canvas.offsetWidth; el.canvas.classList.add('flip');
   el.canvas.style.width = Math.floor(vp1.width * fit) + 'px';
   el.canvas.style.height = Math.floor(vp1.height * fit) + 'px';
 }
