@@ -4,9 +4,9 @@ import * as db from './db.js';
 
 const $ = id => document.getElementById(id);
 const el = {
-  root: $('viewer'), title: $('vTitle'), stage: $('vStage'), canvas: $('vCanvas'),
-  prev: $('vPrev'), next: $('vNext'), page: $('vPage'), slider: $('vSlider'),
-  zin: $('vZoomIn'), zout: $('vZoomOut'), close: $('vClose'),
+  root: $('viewer'), stage: $('vStage'), canvas: $('vCanvas'),
+  prev: $('vPrev'), next: $('vNext'), close: $('vClose'),
+  progress: $('vProgress'), bar: document.querySelector('#vProgress .v-progress-bar'),
 };
 const ZOOMS = [1, 1.5, 2, 3];
 
@@ -17,14 +17,13 @@ export function isOpen() { return !el.root.hidden; }
 export async function openViewer(file, blob, onClose) {
   onCloseCb = onClose;
   fileId = file.id;
-  el.title.textContent = file.name;
+  el.root.setAttribute('aria-label', file.name);
   el.root.hidden = false;
   document.body.style.overflow = 'hidden';
   zoomIdx = 0;
   const pages = (await db.get('kv', 'pages')) || {};
   doc = await openPdf(new Uint8Array(await blob.arrayBuffer()));
   pageNum = Math.min(pages[fileId] || 1, doc.numPages);
-  el.slider.max = doc.numPages;
   await render();
 }
 
@@ -44,19 +43,17 @@ export function closeViewer() {
 async function render() {
   if (!doc) return;
   const n = pageNum;
-  el.page.textContent = `${n} / ${doc.numPages}`;
-  el.slider.value = n;
+  el.bar.style.width = (doc.numPages > 1 ? (n - 1) / (doc.numPages - 1) : 1) * 100 + '%';
+  el.progress.setAttribute('aria-valuetext', `Strona ${n} z ${doc.numPages}`);
   el.prev.disabled = n <= 1;
   el.next.disabled = n >= doc.numPages;
-  el.zout.disabled = zoomIdx === 0;
-  el.zin.disabled = zoomIdx === ZOOMS.length - 1;
   el.stage.style.touchAction = zoomIdx ? 'pan-x pan-y' : 'none';
   savePage(n);
 
   const page = await doc.getPage(n);
   if (n !== pageNum || !doc) return;
   const vp1 = page.getViewport({ scale: 1 });
-  const W = el.stage.clientWidth - 16, H = el.stage.clientHeight - 16;
+  const W = el.stage.clientWidth, H = el.stage.clientHeight;
   const fit = Math.min(W / vp1.width, H / vp1.height) * ZOOMS[zoomIdx];
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   let scale = fit * dpr;
@@ -107,11 +104,14 @@ function zoom(delta) {
 
 el.prev.onclick = () => go(-1);
 el.next.onclick = () => go(1);
-el.zin.onclick = () => zoom(1);
-el.zout.onclick = () => zoom(-1);
 el.close.onclick = () => history.back();
-el.slider.oninput = () => { el.page.textContent = `${el.slider.value} / ${doc?.numPages || 1}`; };
-el.slider.onchange = () => { pageNum = Number(el.slider.value); render(); };
+// Stuknięcie w pasek postępu = skok do tego miejsca w instrukcji.
+el.progress.onclick = e => {
+  if (!doc) return;
+  const r = el.progress.getBoundingClientRect();
+  const n = Math.round((e.clientX - r.left) / r.width * (doc.numPages - 1)) + 1;
+  go(n - pageNum);
+};
 
 document.addEventListener('keydown', e => {
   if (!isOpen()) return;

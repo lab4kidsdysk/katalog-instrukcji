@@ -3,13 +3,14 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
 const view = $('view');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ICON_DOC = '<svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 13h10v1.5H8zm0 3h10v1.5H8z"/></svg>';
+const ICON_PIECE = '<svg viewBox="0 0 24 24"><path d="M2 11h20v9H2zM4 7h4v3H4zm6 0h4v3h-4zm6 0h4v3h-4z"/></svg>';
 const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
 
 let catalog = null, downloaded = {}, covers = {};
@@ -144,9 +145,9 @@ async function renderSet(setId) {
     $('list').innerHTML = files.length ? files.map(f => {
       const ok = downloaded[f.id] === f.modified;
       return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}">
-        <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}
-          ${f.pieces != null ? `<span class="badge">${f.pieces} el.</span>` : ''}</div>
+        <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div>
         <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
+        <div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? 'liczba elementów: ?' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
         ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
       </button>`;
     }).join('') : '<div class="empty">Nic nie znaleziono.</div>';

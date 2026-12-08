@@ -33,34 +33,24 @@
 
   <main id="view"></main>
 
-  <!-- Przeglądarka PDF -->
+  <!-- Przeglądarka PDF: instrukcja na cały ekran, tylko strzałki i pasek postępu -->
   <section id="viewer" class="viewer" hidden>
-    <div class="viewer-bar">
-      <button id="vClose" class="icon-btn light" aria-label="Zamknij">
-        <svg viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
-      </button>
-      <div id="vTitle" class="viewer-title"></div>
-      <button id="vZoomOut" class="icon-btn light" aria-label="Pomniejsz">
-        <svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg>
-      </button>
-      <button id="vZoomIn" class="icon-btn light" aria-label="Powiększ">
-        <svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
-      </button>
-    </div>
     <div id="vStage" class="viewer-stage">
       <canvas id="vCanvas"></canvas>
     </div>
-    <div class="viewer-nav">
-      <button id="vPrev" class="nav-btn" aria-label="Poprzednia strona">
+    <button id="vClose" class="fab fab-back" aria-label="Wróć do listy">
+      <svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>
+    </button>
+    <div class="fab-nav">
+      <button id="vPrev" class="fab" aria-label="Poprzednia strona">
         <svg viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
       </button>
-      <div class="page-info">
-        <input id="vSlider" type="range" min="1" max="1" value="1" aria-label="Strona">
-        <div id="vPage">1 / 1</div>
-      </div>
-      <button id="vNext" class="nav-btn" aria-label="Następna strona">
+      <button id="vNext" class="fab" aria-label="Następna strona">
         <svg viewBox="0 0 24 24"><path d="M8.6 4.6 16 12l-7.4 7.4 1.4 1.4 8.8-8.8L10 3.2z"/></svg>
       </button>
+    </div>
+    <div id="vProgress" class="v-progress" role="progressbar" aria-label="Postęp w instrukcji">
+      <div class="v-progress-bar"></div>
     </div>
   </section>
 
