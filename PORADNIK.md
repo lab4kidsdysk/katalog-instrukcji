@@ -73,7 +73,7 @@ Na każdym urządzeniu, przy włączonym Wi-Fi:
 - **Okładka zestawu**: wrzuć do folderu zestawu obrazek z logo (PNG lub JPG, najlepiej z „okładka” albo „logo” w nazwie). Bez obrazka okładką jest pierwsza instrukcja.
 - **Poprawiona instrukcja**: najlepiej użyj w Dysku opcji *Zarządzaj wersjami → Prześlij nową wersję*. Możesz też usunąć stary plik i wgrać nowy pod tą samą nazwą.
 - **Usunięcie**: usuń plik z Dysku, a zniknie z urządzeń przy najbliższej synchronizacji.
-- **Liczba elementów**: otwórz arkusz „Katalog instrukcji – liczba elementów” i wpisz liczbę w kolumnie C. Nowe instrukcje dopisują się do arkusza same (przy synchronizacji). Kolumny „ID pliku” nie zmieniaj.
+- **Liczba elementów**: otwórz arkusz „Katalog instrukcji – liczba elementów” i wpisz liczbę w kolumnie C. Nowe instrukcje dopisują się do arkusza same (przy synchronizacji). W kolumnie D („Strona okładki”) możesz wpisać numer strony, która ma być miniaturką instrukcji, albo słowo „ostatnia”. Kolumny „ID pliku” nie zmieniaj.
 
 **Kiedy urządzenia się aktualizują?** Za każdym razem, gdy aplikacja jest otwarta i jest internet (nie częściej niż raz na godzinę), oraz zawsze po naciśnięciu żółtego przycisku **Synchronizuj**. Pobierane są tylko nowe i zmienione pliki. Najprościej: po przywiezieniu tabletów do firmy otwórz na każdym aplikację albo naciśnij „Synchronizuj”.
 

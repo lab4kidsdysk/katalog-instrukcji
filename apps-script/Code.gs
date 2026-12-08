@@ -120,27 +120,45 @@ function buildCatalog_() {
   }
   sets.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl', { numeric: true }); });
 
-  // 2. Liczba elementów z arkusza (szukamy po ID pliku, a jak nie ma – po zestawie i nazwie).
+  // 2. Dane wpisane w arkuszu: liczba elementów i strona okładki.
+  //    Szukamy po ID pliku, a jak nie ma – po zestawie i nazwie.
+  //    Kolumny rozpoznajemy po nagłówkach, więc starszy układ arkusza też zadziała.
   const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheets()[0];
   const byId = {};
   const byName = {};
   const last = sheet.getLastRow();
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
   if (last >= 2) {
-    sheet.getRange(2, 1, last - 1, 4).getValues().forEach(function (r) {
-      const pieces = parsePieces_(r[2]);
-      if (pieces === null) return;
-      if (r[3]) byId[String(r[3])] = pieces;
-      byName[String(r[0]) + '|' + String(r[1])] = pieces;
+    const head = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).toLowerCase(); });
+    const col = function (re, fallback) {
+      for (let i = 0; i < head.length; i++) if (re.test(head[i])) return i;
+      return fallback;
+    };
+    const cSet = col(/^zestaw/, 0), cName = col(/^instrukcja/, 1), cPieces = col(/element/, 2);
+    const cCover = col(/okładk|okladk/, -1), cId = col(/^id/, 3);
+    sheet.getRange(2, 1, last - 1, lastCol).getValues().forEach(function (r) {
+      const data = {
+        pieces: parsePieces_(r[cPieces]),
+        coverPage: cCover >= 0 ? parseCoverPage_(r[cCover]) : null
+      };
+      if (data.pieces === null && data.coverPage === null) return;
+      if (r[cId]) byId[String(r[cId])] = data;
+      byName[String(r[cSet]) + '|' + String(r[cName])] = data;
     });
   }
 
   const rows = [];
   sets.forEach(function (s) {
     s.files.forEach(function (file) {
-      let pieces = byId[file.id];
-      if (pieces === undefined) pieces = byName[s.name + '|' + file.name];
-      file.pieces = pieces === undefined ? null : pieces;
-      rows.push([s.name, file.name, file.pieces === null ? '' : file.pieces, file.id]);
+      const data = byId[file.id] || byName[s.name + '|' + file.name] || {};
+      file.pieces = data.pieces === undefined ? null : data.pieces;
+      file.coverPage = data.coverPage === undefined ? null : data.coverPage;
+      rows.push([
+        s.name, file.name,
+        file.pieces === null ? '' : file.pieces,
+        file.coverPage === null ? '' : (file.coverPage === -1 ? 'ostatnia' : file.coverPage),
+        file.id
+      ]);
     });
   });
 
@@ -172,16 +190,28 @@ function findCover_(folder) {
 }
 
 function writeSheet_(sheet, rows) {
-  const header = [['Zestaw', 'Instrukcja', 'Liczba elementów', 'ID pliku (nie zmieniaj)']];
-  sheet.getRange(1, 1, 1, 4).setValues(header).setFontWeight('bold');
-  sheet.setFrozenRows(1);
+  const header = [['Zestaw', 'Instrukcja', 'Liczba elementów', 'Strona okładki', 'ID pliku (nie zmieniaj)']];
   const last = sheet.getLastRow();
-  if (last >= 2) sheet.getRange(2, 1, last - 1, 4).clearContent();
-  if (rows.length) sheet.getRange(2, 1, rows.length, 4).setValues(rows);
+  const lastCol = Math.max(sheet.getLastColumn(), 5);
+  if (last >= 1) sheet.getRange(1, 1, last, lastCol).clearContent();
+  sheet.getRange(1, 1, 1, 5).setValues(header).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  if (rows.length) sheet.getRange(2, 1, rows.length, 5).setValues(rows);
+  sheet.getRange(1, 4).setNote('Numer strony PDF-a, która ma być miniaturką instrukcji (np. 2), albo słowo „ostatnia”. Puste = pierwsza strona.');
   sheet.setColumnWidth(1, 160);
   sheet.setColumnWidth(2, 320);
   sheet.setColumnWidth(3, 140);
-  sheet.setColumnWidth(4, 120);
+  sheet.setColumnWidth(4, 130);
+  sheet.setColumnWidth(5, 120);
+}
+
+/** Strona okładki: liczba, albo „ostatnia” (= -1). Puste = pierwsza strona. */
+function parseCoverPage_(v) {
+  if (v === '' || v === null || v === undefined) return null;
+  const t = String(v).trim().toLowerCase();
+  if (/^(ostatni|ostatnia|last|-1)$/.test(t)) return -1;
+  const n = parseInt(t, 10);
+  return isNaN(n) || n < 1 ? null : n;
 }
 
 function parsePieces_(v) {

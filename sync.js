@@ -70,6 +70,12 @@ async function downloadFile(cfg, file, onProgress) {
   return new Blob(parts, { type: file.mime || 'application/pdf' });
 }
 
+async function setThumbPage(id, page) {
+  const m = (await db.get('kv', 'thumbPages')) || {};
+  m[id] = page;
+  await db.put('kv', 'thumbPages', m);
+}
+
 // ---- Główna funkcja synchronizacji ----
 let running = null;
 export function isRunning() { return !!running; }
@@ -144,8 +150,9 @@ async function doSync() {
         emit('progress', { text: label, value: (doneBytes + p * (f.size || 1)) / totalBytes }));
       await db.put('files', f.id, blob);
       try {
-        const { thumb, pages } = await makeThumbnail(blob);
+        const { thumb, pages } = await makeThumbnail(blob, f.coverPage ?? null);
         if (thumb) await db.put('thumbs', f.id, thumb);
+        await setThumbPage(f.id, f.coverPage ?? null);
         const counts = (await db.get('kv', 'pageCounts')) || {};
         counts[f.id] = pages;
         await db.put('kv', 'pageCounts', counts);
@@ -159,6 +166,22 @@ async function doSync() {
       if (/internet|połączenia/i.test(e.message)) { failed.push('…'); break; }
     }
     doneBytes += f.size || 1;
+  }
+
+  // Zmieniona w arkuszu „Strona okładki” → nowa miniaturka z już pobranego pliku (bez internetu).
+  const thumbPages = (await db.get('kv', 'thumbPages')) || {};
+  for (const f of all) {
+    if (downloaded[f.id] !== f.modified) continue;
+    if ((thumbPages[f.id] ?? null) === (f.coverPage ?? null)) continue;
+    try {
+      const blob = await db.get('files', f.id);
+      if (!blob) continue;
+      emit('progress', { text: 'Odświeżam miniaturkę: ' + f.name, value: null });
+      const { thumb } = await makeThumbnail(blob, f.coverPage ?? null);
+      if (thumb) await db.put('thumbs', f.id, thumb);
+      await setThumbPage(f.id, f.coverPage ?? null);
+      emit('file', { id: f.id });
+    } catch (e) { console.warn('Miniaturka', f.name, e); }
   }
 
   failed.push(...coverFailed);

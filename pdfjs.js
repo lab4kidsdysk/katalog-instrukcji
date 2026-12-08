@@ -26,10 +26,13 @@ export async function openPdf(data) {
 }
 
 // Tworzy miniaturkę (obrazek JPG) z pierwszej strony PDF-a.
-export async function makeThumbnail(blob, width = 420) {
+// coverPage: numer strony (puste = 1, -1 = ostatnia).
+export async function makeThumbnail(blob, coverPage = null, width = 420) {
   const doc = await openPdf(new Uint8Array(await blob.arrayBuffer()));
   try {
-    const page = await doc.getPage(1);
+    let n = coverPage === -1 ? doc.numPages : (coverPage || 1);
+    n = Math.min(Math.max(1, n), doc.numPages);
+    const page = await doc.getPage(n);
     const vp1 = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: width / vp1.width });
     const canvas = document.createElement('canvas');
