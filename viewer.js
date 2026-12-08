@@ -5,7 +5,7 @@ import * as db from './db.js';
 const $ = id => document.getElementById(id);
 const el = {
   root: $('viewer'), stage: $('vStage'), canvas: $('vCanvas'),
-  prev: $('vPrev'), next: $('vNext'), close: $('vClose'),
+  prev: $('vPrev'), next: $('vNext'), close: $('vClose'), first: $('vFirst'),
   progress: $('vProgress'), bar: document.querySelector('#vProgress .v-progress-bar'),
 };
 const ZOOMS = [1, 1.5, 2, 3];
@@ -46,10 +46,11 @@ async function render() {
   const frac = doc.numPages > 1 ? (n - 1) / (doc.numPages - 1) : 1;
   // Na pierwszej stronie pokaż mały kawałek, żeby było widać, że to pasek postępu.
   const shown = Math.max(frac, 0.04);
-  el.bar.style.width = `calc((100% - 6px) * ${shown.toFixed(4)})`;
+  el.bar.style.width = `${(shown * 100).toFixed(2)}%`;
   el.bar.style.backgroundSize = `${(100 / shown).toFixed(2)}% 100%`; // kolory rozłożone na całą długość paska
   el.progress.setAttribute('aria-valuetext', `Strona ${n} z ${doc.numPages}`);
   el.prev.disabled = n <= 1;
+  el.first.disabled = n <= 1;
   el.next.disabled = n >= doc.numPages;
   el.stage.style.touchAction = zoomIdx ? 'pan-x pan-y' : 'none';
   savePage(n);
@@ -109,6 +110,7 @@ function zoom(delta) {
 el.prev.onclick = () => go(-1);
 el.next.onclick = () => go(1);
 el.close.onclick = () => history.back();
+el.first.onclick = () => go(-Infinity);
 // Stuknięcie w pasek postępu = skok do tego miejsca w instrukcji.
 el.progress.onclick = e => {
   if (!doc) return;
@@ -121,6 +123,7 @@ document.addEventListener('keydown', e => {
   if (!isOpen()) return;
   if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(1); }
   if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+  if (e.key === 'Home') { e.preventDefault(); go(-Infinity); }
   if (e.key === '+' || e.key === '=') zoom(1);
   if (e.key === '-') zoom(-1);
   if (e.key === 'Escape') history.back();

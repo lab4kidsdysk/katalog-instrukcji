@@ -190,38 +190,48 @@ main { padding: 18px 16px 40px; max-width: 1400px; margin: 0 auto; }
   display: flex;
 }
 .viewer-stage canvas { margin: auto; background: #fff; display: block; }
+/* Przyciski w przeglądarce: proste, okrągłe, „pływające” nad instrukcją */
 .fab {
-  width: 58px; height: 58px; border-radius: 50%;
-  border: var(--border); background: rgba(255,255,255,.88); color: var(--black);
-  box-shadow: 3px 3px 0 var(--black);
+  width: 56px; height: 56px; border-radius: 50%; border: 0;
+  background: rgba(255,255,255,.94); color: #222;
+  box-shadow: 0 2px 6px rgba(0,0,0,.18), 0 6px 18px rgba(0,0,0,.12);
   display: grid; place-items: center; flex: none;
+  transition: transform .1s, opacity .2s, background .2s;
+  backdrop-filter: blur(6px);
 }
-.fab:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black); }
-.fab:disabled { opacity: .3; }
-.fab svg { width: 30px; height: 30px; }
+.fab:active { transform: scale(.92); }
+.fab:disabled { opacity: 0; pointer-events: none; }
+.fab svg { width: 26px; height: 26px; }
+.fab.primary { background: var(--blue); color: #fff; width: 64px; height: 64px; }
+.fab.primary svg { width: 30px; height: 30px; }
 .fab-back {
   position: absolute; z-index: 2;
-  top: max(14px, env(safe-area-inset-top)); left: 14px;
+  top: max(16px, env(safe-area-inset-top)); left: 16px;
+}
+.fab-first {
+  position: absolute; z-index: 2;
+  left: 16px; bottom: calc(40px + env(safe-area-inset-bottom));
 }
 .fab-nav {
-  position: absolute; z-index: 2; display: flex; gap: 14px;
-  right: 16px; bottom: calc(40px + env(safe-area-inset-bottom));
+  position: absolute; z-index: 2; display: flex; gap: 12px; align-items: center;
+  right: 16px; bottom: calc(36px + env(safe-area-inset-bottom));
 }
-.fab-nav .fab { background: rgba(245,192,55,.92); }
-/* Pasek postępu: cienka pastylka na środku, wypełnia się kolorami Lab4Kids */
+
+/* Pasek postępu: cienka pastylka na środku z płynnym gradientem kolorów Lab4Kids */
 .v-progress {
   position: absolute; z-index: 2; left: 50%; transform: translateX(-50%);
-  width: 66%; bottom: calc(6px + env(safe-area-inset-bottom));
+  width: 66%; bottom: calc(8px + env(safe-area-inset-bottom));
   padding: 10px 0; cursor: pointer;
 }
 .v-progress::before {
-  content: ''; display: block; height: 14px; border-radius: 999px;
-  background: rgba(255,255,255,.85); border: 2px solid var(--black); box-sizing: border-box;
+  content: ''; display: block; height: 8px; border-radius: 999px;
+  background: rgba(0,0,0,.10);
 }
 .v-progress-bar {
-  position: absolute; left: 3px; top: 13px; height: 8px; width: 0; border-radius: 999px;
-  background: linear-gradient(90deg, var(--yellow) 0 25%, var(--red) 25% 50%, var(--green) 50% 75%, var(--blue) 75% 100%);
+  position: absolute; left: 0; top: 10px; height: 8px; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, var(--yellow), var(--red) 35%, var(--green) 68%, var(--blue));
   background-repeat: no-repeat;
+  box-shadow: 0 1px 4px rgba(0,0,0,.15);
   transition: width .25s ease, background-size .25s ease;
 }
 
