@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -95,7 +95,7 @@ async function renderHome() {
   const lastSync = await db.get('kv', 'lastSync');
   const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
   view.innerHTML = `
-    <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · ostatnia synchronizacja: ${fmtDate(lastSync)}</p>
+    <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
     <div class="grid">${catalog.sets.map((s, i) => {
       const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
       const cover = s.files.find(f => downloaded[f.id]);
