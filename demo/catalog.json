@@ -40,7 +40,13 @@
      "modified": 1765000000005,
      "pieces": 126
     }
-   ]
+   ],
+   "cover": {
+    "id": "cover01",
+    "mime": "image/png",
+    "modified": 1,
+    "demoPath": "demo/files/cover01.png"
+   }
   },
   {
    "id": "zestaw-zaawansowany",

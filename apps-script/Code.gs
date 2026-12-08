@@ -116,7 +116,7 @@ function buildCatalog_() {
       });
     }
     files.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl', { numeric: true }); });
-    sets.push({ id: f.getId(), name: f.getName(), files: files });
+    sets.push({ id: f.getId(), name: f.getName(), files: files, cover: findCover_(f) });
   }
   sets.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl', { numeric: true }); });
 
@@ -148,6 +148,27 @@ function buildCatalog_() {
   writeSheet_(sheet, rows);
 
   return { generatedAt: Date.now(), sets: sets };
+}
+
+/**
+ * Okładka zestawu: obrazek (PNG/JPG/WEBP) w folderze zestawu.
+ * Jeśli jest kilka, wygrywa ten z „okładka” albo „logo” w nazwie.
+ */
+function findCover_(folder) {
+  const it = folder.getFiles();
+  let best = null;
+  while (it.hasNext()) {
+    const file = it.next();
+    if (file.isTrashed()) continue;
+    const mime = file.getMimeType();
+    if (!/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(mime)) continue;
+    const preferred = /ok(ł|l)adka|logo|cover/i.test(file.getName());
+    if (!best || (preferred && !best.preferred)) {
+      best = { id: file.getId(), mime: mime, modified: file.getLastUpdated().getTime(), preferred: preferred };
+    }
+  }
+  if (best) delete best.preferred;
+  return best;
 }
 
 function writeSheet_(sheet, rows) {

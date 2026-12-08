@@ -51,7 +51,7 @@ function b64ToBytes(b64) {
 
 async function downloadFile(cfg, file, onProgress) {
   if (cfg.demo) {
-    const res = await fetch('demo/files/' + file.id + '.pdf', { cache: 'no-store' });
+    const res = await fetch(file.demoPath || ('demo/files/' + file.id + '.pdf'), { cache: 'no-store' });
     if (!res.ok) throw new Error('Nie udało się pobrać pliku demo.');
     onProgress(1);
     return res.blob();
@@ -67,7 +67,7 @@ async function downloadFile(cfg, file, onProgress) {
     start += bytes.length;
     onProgress(total ? start / total : 1);
   }
-  return new Blob(parts, { type: 'application/pdf' });
+  return new Blob(parts, { type: file.mime || 'application/pdf' });
 }
 
 // ---- Główna funkcja synchronizacji ----
@@ -131,6 +131,29 @@ async function doSync() {
     }
     doneBytes += f.size || 1;
   }
+
+  // Okładki zestawów (obrazek z logo w folderze zestawu).
+  const covers = (await db.get('kv', 'covers')) || {};
+  for (const s of catalog.sets) {
+    const c = s.cover, have = covers[s.id];
+    if (!c) {
+      if (have) { await db.del('thumbs', 'cover:' + s.id); delete covers[s.id]; }
+      continue;
+    }
+    if (have && have.id === c.id && have.modified === c.modified) continue;
+    try {
+      emit('progress', { text: 'Pobieram okładkę: ' + s.name, value: null });
+      const blob = await downloadFile(cfg, c, () => {});
+      await db.put('thumbs', 'cover:' + s.id, blob);
+      covers[s.id] = { id: c.id, modified: c.modified };
+      await db.put('kv', 'covers', covers);
+      emit('file', { id: 'cover:' + s.id });
+    } catch (e) { console.warn('Okładka', s.name, e); failed.push('okładka ' + s.name); }
+  }
+  for (const id of Object.keys(covers)) {
+    if (!catalog.sets.some(s => s.id === id)) { await db.del('thumbs', 'cover:' + id); delete covers[id]; }
+  }
+  await db.put('kv', 'covers', covers);
 
   const result = { added: todo.length - failed.length, removed, failed, at: Date.now() };
   if (!failed.length) await db.put('kv', 'lastSync', result.at);

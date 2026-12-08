@@ -114,6 +114,7 @@ main { padding: 18px 16px 40px; max-width: 1400px; margin: 0 auto; }
 .c2, .accent-c2 { --accent: var(--green); --on-accent: #fff; }
 .c3, .accent-c3 { --accent: var(--blue); --on-accent: #fff; }
 .tile.set .thumb { background-color: var(--accent); background-origin: content-box; padding: 12px; }
+.tile.set .thumb.cover { background-color: #fff; padding: 18px; }
 .tile.set .thumb svg { color: rgba(255,255,255,.75); }
 .tile.set .tile-body { background: var(--accent); color: var(--on-accent); }
 .tile.set .tile-sub { color: inherit; opacity: .85; }

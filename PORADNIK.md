@@ -70,6 +70,7 @@ Na każdym urządzeniu, przy włączonym Wi-Fi:
 
 - **Nowa instrukcja**: wrzuć PDF do folderu zestawu na Dysku. Nazwa pliku to nazwa widoczna w aplikacji.
 - **Nowy zestaw**: utwórz nowy folder wewnątrz `instrukcje`.
+- **Okładka zestawu**: wrzuć do folderu zestawu obrazek z logo (PNG lub JPG, najlepiej z „okładka” albo „logo” w nazwie). Bez obrazka okładką jest pierwsza instrukcja.
 - **Poprawiona instrukcja**: najlepiej użyj w Dysku opcji *Zarządzaj wersjami → Prześlij nową wersję*. Możesz też usunąć stary plik i wgrać nowy pod tą samą nazwą.
 - **Usunięcie**: usuń plik z Dysku, a zniknie z urządzeń przy najbliższej synchronizacji.
 - **Liczba elementów**: otwórz arkusz „Katalog instrukcji – liczba elementów” i wpisz liczbę w kolumnie C. Nowe instrukcje dopisują się do arkusza same (przy synchronizacji). Kolumny „ID pliku” nie zmieniaj.

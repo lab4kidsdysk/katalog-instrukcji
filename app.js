@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -12,7 +12,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const ICON_DOC = '<svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 13h10v1.5H8zm0 3h10v1.5H8z"/></svg>';
 const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
 
-let catalog = null, downloaded = {};
+let catalog = null, downloaded = {}, covers = {};
 const thumbUrls = new Map();
 
 // ---------- Pomocnicze ----------
@@ -57,6 +57,7 @@ async function fillThumbs() {
 async function loadState() {
   catalog = (await db.get('kv', 'catalog')) || null;
   downloaded = (await db.get('kv', 'downloaded')) || {};
+  covers = (await db.get('kv', 'covers')) || {};
 }
 const findSet = id => catalog?.sets.find(s => s.id === id);
 const findFile = id => {
@@ -98,9 +99,10 @@ async function renderHome() {
     <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
     <div class="grid">${catalog.sets.map((s, i) => {
       const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
-      const cover = s.files.find(f => downloaded[f.id]);
+      const first = s.files.find(f => downloaded[f.id]);
+      const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
       return `<button class="tile set c${i % 4}" data-set="${esc(s.id)}">
-        <div class="thumb" ${cover ? `data-thumb="${esc(cover.id)}"` : ''}>${ICON_BRICK}</div>
+        <div class="thumb ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div>
         <div class="tile-body"><div class="tile-title">${esc(s.name)}</div>
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
       </button>`;
