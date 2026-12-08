@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.5.4';
+const APP_VERSION = '1.6.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -99,6 +99,28 @@ function redrawList() {
   if (!viewerOpen() && location.hash.startsWith('#/set/')) route();
 }
 
+// Kolejność i kolory zestawów (rozpoznawane po nazwie folderu na Dysku).
+// color: 0 żółty, 1 czerwony, 2 zielony, 3 niebieski, 4 szary.
+// Reguły sprawdzane od góry – bardziej szczegółowe (np. „EV3 2h”) muszą być przed ogólnymi („EV3”).
+const SET_RULES = [
+  { test: n => n.includes('ev3') && n.includes('2h'), order: 5, color: 1 }, // EV3 2h
+  { test: n => n.includes('ev3'),                     order: 4, color: 1 }, // EV3
+  { test: n => n.includes('wedo2'),                   order: 1, color: 3 }, // WeDo 2.0
+  { test: n => n.includes('wedo'),                    order: 0, color: 0 }, // WeDo (1.0)
+  { test: n => n.includes('essential'),               order: 2, color: 2 }, // SPIKE Essential
+  { test: n => n.includes('prime'),                   order: 3, color: 3 }, // SPIKE Prime
+  { test: n => n.includes('mindstorms'),              order: 6, color: 4 }, // Mindstorms
+];
+const norm = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+function setStyle(set, index) {
+  const rule = SET_RULES.find(r => r.test(norm(set.name)));
+  return rule ? { order: rule.order, color: rule.color } : { order: 100, color: index % 4 };
+}
+function orderedSets() {
+  return [...(catalog?.sets || [])].sort((a, b) =>
+    setStyle(a, 0).order - setStyle(b, 0).order || a.name.localeCompare(b.name, 'pl', { numeric: true }));
+}
+
 const findSet = id => catalog?.sets.find(s => s.id === id);
 const findFile = id => {
   for (const s of catalog?.sets || []) { const f = s.files.find(f => f.id === id); if (f) return { set: s, file: f }; }
@@ -137,11 +159,11 @@ async function renderHome() {
   const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
   view.innerHTML = `
     <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
-    <div class="grid">${catalog.sets.map((s, i) => {
+    <div class="grid">${orderedSets().map((s, i) => {
       const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
       const first = s.files.find(f => downloaded[f.id]);
       const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
-      return `<button class="tile set c${i % 4}" data-set="${esc(s.id)}">
+      return `<button class="tile set c${setStyle(s, i).color}" data-set="${esc(s.id)}">
         <div class="thumb ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div>
         <div class="tile-body"><div class="tile-title">${esc(s.name)}</div>
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
@@ -169,7 +191,7 @@ async function renderSet(setId) {
         <option value="newest">Najnowsze</option>
       </select>
     </div>
-    <div class="grid small accent-c${catalog.sets.indexOf(set) % 4}" id="list"></div>`;
+    <div class="grid small accent-c${setStyle(set, orderedSets().indexOf(set)).color}" id="list"></div>`;
   $('sort').value = sort;
   const draw = () => {
     const q = $('q').value.trim().toLowerCase();
