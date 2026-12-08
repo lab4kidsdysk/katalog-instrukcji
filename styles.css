@@ -161,19 +161,20 @@ main { padding: 22px 16px 48px; max-width: 1400px; margin: 0 auto; }
 
 /* Karta instrukcji: delikatna ramka w kolorze zestawu, miniaturka na białej karcie jak przy zestawach */
 .grid[class*=accent-] .tile {
-  border: 2px solid color-mix(in srgb, var(--accent) 40%, #fff);
+  border: 1px solid var(--accent);
   box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 14px rgba(0,0,0,.05);
 }
 .grid[class*=accent-] .tile .thumb {
-  padding: 12px; background: var(--tint);
+  padding: 7px;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 88%, #fff), color-mix(in srgb, var(--accent) 100%, #000 12%));
 }
 .grid[class*=accent-] .tile .inner {
   width: 100%; height: 100%; border-radius: 12px;
   background: #fff center / contain no-repeat; background-origin: content-box; padding: 6px;
-  display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.10);
+  display: grid; place-items: center; box-shadow: 0 3px 10px rgba(0,0,0,.18);
 }
 .grid[class*=accent-] .tile .inner svg { color: var(--accent); opacity: .6; }
-@media (hover: hover) { .grid[class*=accent-] .tile:hover { border-color: var(--accent); } }
+
 .stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .pieces {
   display: inline-flex; align-items: center; gap: 5px;
