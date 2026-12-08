@@ -10,7 +10,8 @@
      "name": "Samochodzik",
      "size": 38917,
      "modified": 1765000000001,
-     "pieces": 194
+     "pieces": 194,
+     "extraInfo": "tak"
     },
     {
      "id": "demo02",
@@ -24,7 +25,8 @@
      "name": "Robot tancerz",
      "size": 32782,
      "modified": 1765000000003,
-     "pieces": 490
+     "pieces": 490,
+     "extra": "silnik M, 2 koła"
     },
     {
      "id": "demo04",

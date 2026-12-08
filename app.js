@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -12,6 +12,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const ICON_DOC = '<svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 13h10v1.5H8zm0 3h10v1.5H8z"/></svg>';
 const ICON_PIECE = '<svg viewBox="0 0 24 24"><path d="M2 11h20v9H2zM4 7h4v3H4zm6 0h4v3h-4zm6 0h4v3h-4z"/></svg>';
 const ICON_PAGES = '<svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5zM3 6h2v17h13v-2H3z" transform="translate(1 -1)"/></svg>';
+const ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1 5v4H7v2h4v4h2v-4h4v-2h-4V7z"/></svg>';
 const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
 
 let catalog = null, downloaded = {}, covers = {}, pageCounts = {};
@@ -165,7 +166,7 @@ async function renderHome() {
       const first = s.files.find(f => downloaded[f.id]);
       const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
       return `<button class="tile set c${setStyle(s, i).color}" data-set="${esc(s.id)}" style="--i:${Math.min(i, 12)}">
-        <div class="thumb ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div>
+        <div class="thumb"><div class="inner ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div></div>
         <div class="tile-body"><span class="dot"></span><div class="txt"><div class="tile-title">${esc(s.name)}</div>
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="M8.6 4.6 16 12l-7.4 7.4 1.4 1.4 8.8-8.8L10 3.2z"/></svg></div>
@@ -217,6 +218,7 @@ async function renderSet(setId) {
         <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div>
         <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
         <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
+        ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
         ${pageCounts[f.id] ? `<div class="pieces pages">${ICON_PAGES}${pageCounts[f.id]} ${plural(pageCounts[f.id], 'strona', 'strony', 'stron')}</div>` : ''}</div>
         ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
       </button>`;
@@ -283,6 +285,14 @@ async function renderSettings() {
     if (!confirm('Usunąć wszystkie pobrane instrukcje z tego urządzenia? Pobiorą się ponownie przy następnej synchronizacji.')) return;
     await wipe(true);
   };
+}
+
+// Plakietka „dodatkowe części” (kolumna w arkuszu albo „WYMAGA CZĘŚCI” w nazwie pliku).
+function extraLabel(f) {
+  const v = (f.extraInfo ?? f.extra ?? '').toString().trim();
+  if (!v) return '';
+  if (/^(tak|t|x|1|yes|y|✓|✔)$/i.test(v)) return 'Dodatkowe części';
+  return 'Dodatkowe: ' + v;
 }
 
 // Diagnostyka okładek: stary skrypt w ogóle nie wysyła pola „cover”.

@@ -135,13 +135,14 @@ function buildCatalog_() {
       return fallback;
     };
     const cSet = col(/^zestaw/, 0), cName = col(/^instrukcja/, 1), cPieces = col(/element/, 2);
-    const cCover = col(/okładk|okladk/, -1), cId = col(/^id/, 3);
+    const cCover = col(/okładk|okladk/, -1), cExtra = col(/dodatkow/, -1), cId = col(/^id/, 3);
     sheet.getRange(2, 1, last - 1, lastCol).getValues().forEach(function (r) {
       const data = {
         pieces: parsePieces_(r[cPieces]),
-        coverPage: cCover >= 0 ? parseCoverPage_(r[cCover]) : null
+        coverPage: cCover >= 0 ? parseCoverPage_(r[cCover]) : null,
+        extra: cExtra >= 0 ? (String(r[cExtra]).trim() || null) : null
       };
-      if (data.pieces === null && data.coverPage === null) return;
+      if (data.pieces === null && data.coverPage === null && data.extra === null) return;
       if (r[cId]) byId[String(r[cId])] = data;
       byName[String(r[cSet]) + '|' + String(r[cName])] = data;
     });
@@ -153,11 +154,15 @@ function buildCatalog_() {
       const data = byId[file.id] || byName[s.name + '|' + file.name] || {};
       file.pieces = data.pieces === undefined ? null : data.pieces;
       file.coverPage = data.coverPage === undefined ? null : data.coverPage;
+      file.extra = data.extra === undefined ? null : data.extra;
+      // Dla aplikacji: „WYMAGA CZĘŚCI” w nazwie pliku też się liczy (do arkusza tego nie wpisujemy).
+      file.extraInfo = file.extra || (/wymaga\s+cz(ę|e)ści/i.test(file.name) ? 'tak' : null);
       rows.push([
         s.name, file.name,
         file.pieces === null ? '' : file.pieces,
         file.coverPage === null ? '' : (file.coverPage === -1 ? 'ostatnia' : file.coverPage),
-        file.id
+        file.id,
+        file.extra === null ? '' : file.extra
       ]);
     });
   });
@@ -190,19 +195,21 @@ function findCover_(folder) {
 }
 
 function writeSheet_(sheet, rows) {
-  const header = [['Zestaw', 'Instrukcja', 'Liczba elementów', 'Strona okładki', 'ID pliku (nie zmieniaj)']];
+  const header = [['Zestaw', 'Instrukcja', 'Liczba elementów', 'Strona okładki', 'ID pliku (nie zmieniaj)', 'Dodatkowe części']];
   const last = sheet.getLastRow();
-  const lastCol = Math.max(sheet.getLastColumn(), 5);
+  const lastCol = Math.max(sheet.getLastColumn(), 6);
   if (last >= 1) sheet.getRange(1, 1, last, lastCol).clearContent();
-  sheet.getRange(1, 1, 1, 5).setValues(header).setFontWeight('bold');
+  sheet.getRange(1, 1, 1, 6).setValues(header).setFontWeight('bold');
   sheet.setFrozenRows(1);
-  if (rows.length) sheet.getRange(2, 1, rows.length, 5).setValues(rows);
+  if (rows.length) sheet.getRange(2, 1, rows.length, 6).setValues(rows);
   sheet.getRange(1, 4).setNote('Numer strony PDF-a, która ma być miniaturką instrukcji (np. 2), albo słowo „ostatnia”. Puste = pierwsza strona.');
   sheet.setColumnWidth(1, 160);
   sheet.setColumnWidth(2, 320);
   sheet.setColumnWidth(3, 140);
   sheet.setColumnWidth(4, 130);
+  sheet.getRange(1, 6).setNote('Jeśli instrukcja wymaga części spoza zestawu: wpisz „tak” albo krótko, jakich (np. „silnik M, 2 koła”). Puste = nie wymaga.');
   sheet.setColumnWidth(5, 120);
+  sheet.setColumnWidth(6, 240);
 }
 
 /** Strona okładki: liczba, albo „ostatnia” (= -1). Puste = pierwsza strona. */
