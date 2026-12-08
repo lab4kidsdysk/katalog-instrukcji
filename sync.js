@@ -49,6 +49,20 @@ function b64ToBytes(b64) {
   return out;
 }
 
+// Ponów zapytanie kilka razy – Google czasem odrzuca pojedyncze zapytania przy dużym ruchu.
+async function withRetry(fn, tries = 3) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { return await fn(); }
+    catch (e) {
+      last = e;
+      if (/Zły klucz|nie jest w folderze/.test(e.message)) break;
+      await new Promise(r => setTimeout(r, 1000 * (i + 1) * (i + 1)));
+    }
+  }
+  throw last;
+}
+
 async function downloadFile(cfg, file, onProgress) {
   if (cfg.demo) {
     const res = await fetch(file.demoPath || ('demo/files/' + file.id + '.pdf'), { cache: 'no-store' });
@@ -59,7 +73,7 @@ async function downloadFile(cfg, file, onProgress) {
   const parts = [];
   let start = 0, total = Infinity;
   while (start < total) {
-    const r = await callScript(cfg, { action: 'chunk', id: file.id, start });
+    const r = await withRetry(() => callScript(cfg, { action: 'chunk', id: file.id, start }));
     total = r.total;
     const bytes = b64ToBytes(r.data);
     if (!bytes.length && start < total) throw new Error('Pusty fragment pliku.');
@@ -157,7 +171,7 @@ async function doSync() {
   // Pobierz nowe i zmienione.
   const todo = all.filter(f => downloaded[f.id] !== f.modified);
   const totalBytes = todo.reduce((n, f) => n + (f.size || 1), 0) || 1;
-  let doneBytes = 0, failed = [];
+  let doneBytes = 0, failed = [], firstError = '';
   for (let i = 0; i < todo.length; i++) {
     const f = todo[i];
     const label = `Pobieram ${i + 1} z ${todo.length}: ${f.name}`;
@@ -179,13 +193,14 @@ async function doSync() {
     } catch (e) {
       console.error(e);
       failed.push(f.name);
+      if (!firstError) firstError = e.message;
       if (/internet|połączenia/i.test(e.message)) { failed.push('…'); break; }
     }
     doneBytes += f.size || 1;
   }
 
   failed.push(...coverFailed);
-  const result = { added: todo.length - failed.length + coverFailed.length, removed, failed, at: Date.now() };
+  const result = { added: todo.length - failed.length + coverFailed.length, removed, failed, error: firstError, at: Date.now() };
   if (!failed.length) await db.put('kv', 'lastSync', result.at);
   return result;
 }

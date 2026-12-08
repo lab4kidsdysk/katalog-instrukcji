@@ -227,7 +227,11 @@ function parsePieces_(v) {
   return isNaN(n) ? null : n;
 }
 
-/** Zwraca kawałek pliku PDF jako tekst base64. */
+/**
+ * Zwraca kawałek pliku (PDF albo obrazek okładki) jako tekst base64.
+ * Pobiera z Dysku TYLKO potrzebny kawałek (nagłówek Range), więc działa też dla bardzo dużych
+ * PDF-ów (powyżej 50 MB) i nie przekracza limitów pamięci ani czasu skryptu.
+ */
 function chunk_(id, start, length) {
   const props = PropertiesService.getScriptProperties();
   const file = DriveApp.getFileById(id);
@@ -235,10 +239,34 @@ function chunk_(id, start, length) {
   if (!isInsideRoot_(file, props.getProperty('FOLDER_ID'))) {
     return { ok: false, error: 'Ten plik nie jest w folderze z instrukcjami.' };
   }
-  const bytes = file.getBlob().getBytes();
+  const total = file.getSize();
   const len = Math.min(length, MAX_CHUNK);
-  const part = bytes.slice(start, start + len);
-  return { ok: true, total: bytes.length, start: start, data: Utilities.base64Encode(part) };
+  if (start >= total) return { ok: true, total: total, start: start, data: '' };
+  const end = Math.min(start + len, total) - 1;
+
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + start + '-' + end },
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code !== 206 && code !== 200) {
+    return { ok: false, error: 'Dysk Google odpowiedział błędem ' + code + ' przy pliku „' + file.getName() + '”.' };
+  }
+  let bytes = res.getContent();
+  if (code === 200 && bytes.length > end - start + 1) bytes = bytes.slice(start, end + 1); // serwer zignorował Range
+  return { ok: true, total: total, start: start, data: Utilities.base64Encode(bytes) };
+}
+
+/**
+ * Uruchom raz w edytorze po wklejeniu nowej wersji skryptu: Google poprosi o zgodę
+ * na nowe uprawnienie (pobieranie plików kawałkami). Bez tego pobieranie nie zadziała.
+ */
+function autoryzuj() {
+  UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  DriveApp.getRootFolder();
+  Logger.log('Uprawnienia OK. Teraz wdróż nową wersję: Wdróż → Zarządzaj wdrożeniami → ✏️ → Nowa wersja.');
 }
 
 function isInsideRoot_(file, rootId) {

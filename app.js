@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.11.3';
+const APP_VERSION = '1.12.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -457,7 +457,9 @@ async function runSync(manual) {
     await loadState();
     if (!viewerOpen()) route();
     if (r.failed.length) {
-      showStatus(`Nie udało się pobrać: ${r.failed.filter(n => n !== '…').join(', ')}. Spróbuj ponownie później.`, undefined, true);
+      const names = r.failed.filter(n => n !== '…');
+      const list = names.slice(0, 3).join(', ') + (names.length > 3 ? ` i ${names.length - 3} innych` : '');
+      showStatus(`Nie udało się pobrać ${names.length} ${plural(names.length, 'pliku', 'plików', 'plików')} (${list}). ${r.error ? 'Powód: ' + r.error + ' ' : ''}Pozostałe są gotowe. Naciśnij „Synchronizuj”, żeby spróbować ponownie.`, undefined, true);
     } else if (r.added || r.removed) {
       toast(`Zsynchronizowano: ${r.added} ${plural(r.added, 'nowa/zmieniona', 'nowe/zmienione', 'nowych/zmienionych')}, ${r.removed} ${plural(r.removed, 'usunięta', 'usunięte', 'usuniętych')}`);
     } else if (manual) {
