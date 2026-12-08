@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -63,25 +63,42 @@ async function loadState() {
   pageCounts = (await db.get('kv', 'pageCounts')) || {};
 }
 
-// Policz strony instrukcji pobranych wcześniej (jednorazowo, w tle).
+// Policz strony instrukcji pobranych wcześniej – w tle, po jednej, z zapisem po każdej.
+// Przerywa się, gdy otworzysz PDF, i wznawia później (przy powrocie do listy / do aplikacji).
+let backfilling = false;
 async function backfillPageCounts() {
-  const { countPages } = await import('./pdfjs.js');
-  let changed = false;
-  for (const id of Object.keys(downloaded)) {
-    if (pageCounts[id] || viewerOpen()) continue;
-    try {
-      const blob = await db.get('files', id);
-      if (!blob) continue;
-      pageCounts[id] = await countPages(blob);
-      changed = true;
-    } catch (e) { console.warn('Liczenie stron', id, e); }
-  }
-  if (changed) {
-    const stored = (await db.get('kv', 'pageCounts')) || {};
-    await db.put('kv', 'pageCounts', { ...stored, ...pageCounts });
-    if (!viewerOpen() && location.hash.startsWith('#/set/')) route();
+  if (backfilling) return;
+  backfilling = true;
+  try {
+    const { countPages } = await import('./pdfjs.js');
+    let lastDraw = Date.now(), dirty = false;
+    for (const id of Object.keys(downloaded)) {
+      if (viewerOpen()) break;
+      if (pageCounts[id]) continue;
+      try {
+        const blob = await db.get('files', id);
+        if (!blob) continue;
+        const n = await countPages(blob);
+        pageCounts[id] = n;
+        const stored = (await db.get('kv', 'pageCounts')) || {};
+        stored[id] = n;
+        await db.put('kv', 'pageCounts', stored);
+        dirty = true;
+      } catch (e) {
+        console.warn('Liczenie stron', id, e);
+        pageCounts[id] = pageCounts[id] || 0; // nie próbuj w kółko pliku, którego nie da się odczytać
+      }
+      if (dirty && Date.now() - lastDraw > 1500) { redrawList(); lastDraw = Date.now(); dirty = false; }
+    }
+    if (dirty) redrawList();
+  } finally {
+    backfilling = false;
   }
 }
+function redrawList() {
+  if (!viewerOpen() && location.hash.startsWith('#/set/')) route();
+}
+
 const findSet = id => catalog?.sets.find(s => s.id === id);
 const findFile = id => {
   for (const s of catalog?.sets || []) { const f = s.files.find(f => f.id === id); if (f) return { set: s, file: f }; }
@@ -272,6 +289,7 @@ async function route() {
 
   if (page !== 'view' && viewerOpen()) {
     closeViewer();
+    setTimeout(backfillPageCounts, 500);
     if (page === 'set' && view.dataset.set === id) return; // wracamy z PDF-a do tej samej listy
   }
 
@@ -344,6 +362,7 @@ async function runSync(manual) {
     else status.hidden = true;
   } finally {
     $('syncBtn').classList.remove('spinning');
+    setTimeout(backfillPageCounts, 500);
   }
 }
 status.onclick = () => { if (status.classList.contains('error')) status.hidden = true; };
@@ -361,7 +380,9 @@ async function autoSync() {
   const last = (await db.get('kv', 'lastSync')) || 0;
   if (Date.now() - last > AUTO_SYNC_EVERY) runSync(false);
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { autoSync(); setTimeout(backfillPageCounts, 1500); }
+});
 window.addEventListener('online', autoSync);
 setInterval(autoSync, 15 * 60 * 1000);
 
