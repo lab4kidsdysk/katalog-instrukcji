@@ -16,19 +16,27 @@ export function setConfig(cfg) {
 }
 
 // ---- Komunikacja ze skryptem Google (albo z danymi demo) ----
-async function callScript(cfg, params) {
+// timeoutMs: po tym czasie przerywamy zapytanie, żeby synchronizacja nigdy nie „zawisła”.
+async function callScript(cfg, params, timeoutMs = 90000) {
   const url = new URL(cfg.url);
   for (const [k, v] of Object.entries({ ...params, key: cfg.key })) url.searchParams.set(k, v);
-  let res;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res, data;
   try {
-    res = await fetch(url, { redirect: 'follow' });
-  } catch {
-    throw new Error('Brak połączenia z internetem albo zły adres skryptu.');
-  }
-  if (!res.ok) throw new Error('Skrypt Google odpowiedział błędem (' + res.status + ').');
-  let data;
-  try { data = await res.json(); } catch {
-    throw new Error('Skrypt Google nie zwrócił danych. Sprawdź, czy jest wdrożony z dostępem „Każdy”.');
+    try {
+      res = await fetch(url, { redirect: 'follow', signal: ctrl.signal });
+    } catch (e) {
+      if (ctrl.signal.aborted) throw new Error(`Skrypt Google nie odpowiedział w ciągu ${Math.round(timeoutMs / 1000)} s.`);
+      throw new Error('Brak połączenia z internetem albo zły adres skryptu.');
+    }
+    if (!res.ok) throw new Error('Skrypt Google odpowiedział błędem (' + res.status + ').');
+    try { data = await res.json(); } catch {
+      if (ctrl.signal.aborted) throw new Error(`Skrypt Google nie odpowiedział w ciągu ${Math.round(timeoutMs / 1000)} s.`);
+      throw new Error('Skrypt Google nie zwrócił danych. Sprawdź, czy jest wdrożony z dostępem „Każdy”.');
+    }
+  } finally {
+    clearTimeout(timer);
   }
   if (!data.ok) throw new Error(data.error || 'Nieznany błąd skryptu.');
   return data;
@@ -39,7 +47,7 @@ async function fetchList(cfg) {
     const res = await fetch('demo/catalog.json', { cache: 'no-store' });
     return res.json();
   }
-  return callScript(cfg, { action: 'list' });
+  return callScript(cfg, { action: 'list' }, 150000);
 }
 
 function b64ToBytes(b64) {
@@ -139,6 +147,7 @@ async function doSync() {
     }
     if (have && have.id === c.id && have.modified === c.modified) continue;
     try {
+      emit('progress', { text: 'Pobieram okładkę zestawu: ' + s.name, value: null });
       const blob = await downloadFile(cfg, c, () => {});
       await db.put('thumbs', 'cover:' + s.id, blob);
       covers[s.id] = { id: c.id, modified: c.modified };
