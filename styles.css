@@ -126,6 +126,9 @@ main { padding: 18px 16px 40px; max-width: 1400px; margin: 0 auto; }
   padding: 3px 10px 3px 8px; border-radius: 999px;
 }
 .pieces svg { width: 16px; height: 16px; }
+.pieces.pages { background: var(--green); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.stats .pieces { margin-top: 0; }
 .pieces.none { background: #eee; color: var(--muted); font-weight: 600; }
 .badge {
   position: absolute; right: 8px; bottom: 8px;
@@ -139,6 +142,9 @@ main { padding: 18px 16px 40px; max-width: 1400px; margin: 0 auto; }
   padding: 3px 10px 3px 8px; border-radius: 999px;
 }
 .pieces svg { width: 16px; height: 16px; }
+.pieces.pages { background: var(--green); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.stats .pieces { margin-top: 0; }
 .pieces.none { background: #eee; color: var(--muted); font-weight: 600; }
 .badge { background: #999; }
 

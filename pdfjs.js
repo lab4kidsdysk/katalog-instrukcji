@@ -36,8 +36,15 @@ export async function makeThumbnail(blob, width = 420) {
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
     await page.render({ canvas, viewport }).promise;
-    return await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.8));
+    const thumb = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.8));
+    return { thumb, pages: doc.numPages };
   } finally {
     doc.close();
   }
+}
+
+// Liczy strony PDF-a (dla instrukcji pobranych przed dodaniem tej funkcji).
+export async function countPages(blob) {
+  const doc = await openPdf(new Uint8Array(await blob.arrayBuffer()));
+  try { return doc.numPages; } finally { doc.close(); }
 }

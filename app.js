@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -11,9 +11,10 @@ const view = $('view');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ICON_DOC = '<svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 13h10v1.5H8zm0 3h10v1.5H8z"/></svg>';
 const ICON_PIECE = '<svg viewBox="0 0 24 24"><path d="M2 11h20v9H2zM4 7h4v3H4zm6 0h4v3h-4zm6 0h4v3h-4z"/></svg>';
+const ICON_PAGES = '<svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5zM3 6h2v17h13v-2H3z" transform="translate(1 -1)"/></svg>';
 const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
 
-let catalog = null, downloaded = {}, covers = {};
+let catalog = null, downloaded = {}, covers = {}, pageCounts = {};
 const thumbUrls = new Map();
 
 // ---------- Pomocnicze ----------
@@ -59,6 +60,27 @@ async function loadState() {
   catalog = (await db.get('kv', 'catalog')) || null;
   downloaded = (await db.get('kv', 'downloaded')) || {};
   covers = (await db.get('kv', 'covers')) || {};
+  pageCounts = (await db.get('kv', 'pageCounts')) || {};
+}
+
+// Policz strony instrukcji pobranych wcześniej (jednorazowo, w tle).
+async function backfillPageCounts() {
+  const { countPages } = await import('./pdfjs.js');
+  let changed = false;
+  for (const id of Object.keys(downloaded)) {
+    if (pageCounts[id] || viewerOpen()) continue;
+    try {
+      const blob = await db.get('files', id);
+      if (!blob) continue;
+      pageCounts[id] = await countPages(blob);
+      changed = true;
+    } catch (e) { console.warn('Liczenie stron', id, e); }
+  }
+  if (changed) {
+    const stored = (await db.get('kv', 'pageCounts')) || {};
+    await db.put('kv', 'pageCounts', { ...stored, ...pageCounts });
+    if (!viewerOpen() && location.hash.startsWith('#/set/')) route();
+  }
 }
 const findSet = id => catalog?.sets.find(s => s.id === id);
 const findFile = id => {
@@ -125,6 +147,8 @@ async function renderSet(setId) {
         <option value="name">Nazwa A–Z</option>
         <option value="piecesAsc">Najmniej elementów (najkrótsze)</option>
         <option value="piecesDesc">Najwięcej elementów (najdłuższe)</option>
+        <option value="pagesAsc">Najmniej stron</option>
+        <option value="pagesDesc">Najwięcej stron</option>
         <option value="newest">Najnowsze</option>
       </select>
     </div>
@@ -135,11 +159,14 @@ async function renderSet(setId) {
     const s = $('sort').value;
     let files = set.files.filter(f => f.name.toLowerCase().includes(q));
     const p = f => (f.pieces ?? null);
+    const pg = f => (pageCounts[f.id] ?? null);
     const cmpName = (a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true });
     files.sort({
       name: cmpName,
       piecesAsc: (a, b) => (p(a) === null) - (p(b) === null) || p(a) - p(b) || cmpName(a, b),
       piecesDesc: (a, b) => (p(a) === null) - (p(b) === null) || p(b) - p(a) || cmpName(a, b),
+      pagesAsc: (a, b) => (pg(a) === null) - (pg(b) === null) || pg(a) - pg(b) || cmpName(a, b),
+      pagesDesc: (a, b) => (pg(a) === null) - (pg(b) === null) || pg(b) - pg(a) || cmpName(a, b),
       newest: (a, b) => b.modified - a.modified,
     }[s]);
     $('list').innerHTML = files.length ? files.map(f => {
@@ -147,7 +174,8 @@ async function renderSet(setId) {
       return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}">
         <div class="thumb" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div>
         <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
-        <div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? 'liczba elementów: ?' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
+        <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
+        ${pageCounts[f.id] ? `<div class="pieces pages">${ICON_PAGES}${pageCounts[f.id]} ${plural(pageCounts[f.id], 'strona', 'strony', 'stron')}</div>` : ''}</div>
         ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
       </button>`;
     }).join('') : '<div class="empty">Nic nie znaleziono.</div>';
@@ -336,6 +364,7 @@ setInterval(autoSync, 15 * 60 * 1000);
   await loadState();
   await route();
   autoSync();
+  setTimeout(backfillPageCounts, 1500);
   if ('serviceWorker' in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));

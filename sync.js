@@ -101,6 +101,8 @@ async function doSync() {
       await db.del('files', id);
       await db.del('thumbs', id);
       delete downloaded[id];
+      const counts = (await db.get('kv', 'pageCounts')) || {};
+      if (id in counts) { delete counts[id]; await db.put('kv', 'pageCounts', counts); }
       removed++;
     }
   }
@@ -118,8 +120,11 @@ async function doSync() {
         emit('progress', { text: label, value: (doneBytes + p * (f.size || 1)) / totalBytes }));
       await db.put('files', f.id, blob);
       try {
-        const thumb = await makeThumbnail(blob);
+        const { thumb, pages } = await makeThumbnail(blob);
         if (thumb) await db.put('thumbs', f.id, thumb);
+        const counts = (await db.get('kv', 'pageCounts')) || {};
+        counts[f.id] = pages;
+        await db.put('kv', 'pageCounts', counts);
       } catch (e) { console.warn('Miniaturka nie powstała', f.name, e); }
       downloaded[f.id] = f.modified;
       await db.put('kv', 'downloaded', downloaded);
