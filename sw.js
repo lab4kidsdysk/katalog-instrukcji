@@ -1,6 +1,6 @@
 // Service worker: zapisuje pliki aplikacji w pamięci urządzenia, żeby otwierała się bez internetu.
 // Po każdej zmianie w plikach aplikacji podnieś numer wersji poniżej.
-const VERSION = 'v1.5.0';
+const VERSION = 'v1.5.1';
 const CACHE = 'katalog-app-' + VERSION;
 
 const CORE = [
@@ -18,7 +18,10 @@ const CORE = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+  // cache: 'reload' = zawsze pobieraj świeże pliki z serwera, nie z pamięci podręcznej przeglądarki.
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

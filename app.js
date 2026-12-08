@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const AUTO_SYNC_EVERY = 60 * 60 * 1000; // sprawdzaj Dysk najwyżej raz na godzinę (przy otwarciu aplikacji)
 
 const $ = id => document.getElementById(id);
@@ -349,7 +349,14 @@ async function runSync(manual) {
 status.onclick = () => { if (status.classList.contains('error')) status.hidden = true; };
 $('syncBtn').onclick = () => runSync(true);
 
+// Sprawdź, czy na serwerze jest nowa wersja aplikacji (przy każdym powrocie do aplikacji).
+let swReg = null;
+function checkAppUpdate() {
+  if (swReg && navigator.onLine) swReg.update().catch(() => {});
+}
+
 async function autoSync() {
+  checkAppUpdate();
   if (!getConfig() || !navigator.onLine || isRunning()) return;
   const last = (await db.get('kv', 'lastSync')) || 0;
   if (Date.now() - last > AUTO_SYNC_EVERY) runSync(false);
@@ -367,7 +374,9 @@ setInterval(autoSync, 15 * 60 * 1000);
   setTimeout(backfillPageCounts, 1500);
   if ('serviceWorker' in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then(r => { swReg = r; checkAppUpdate(); })
+      .catch(e => console.warn('SW', e));
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (reloading || viewerOpen() || !hadController) return;
