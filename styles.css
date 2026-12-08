@@ -202,8 +202,8 @@ main { padding: 18px 16px 40px; max-width: 1400px; margin: 0 auto; }
 .fab:active { transform: scale(.92); }
 .fab:disabled { opacity: 0; pointer-events: none; }
 .fab svg { width: 26px; height: 26px; }
-.fab.primary { background: var(--blue); color: #fff; width: 64px; height: 64px; }
-.fab.primary svg { width: 30px; height: 30px; }
+.fab.primary { background: var(--blue); color: #fff; width: 77px; height: 77px; }
+.fab.primary svg { width: 36px; height: 36px; }
 .fab-back {
   position: absolute; z-index: 2;
   top: max(16px, env(safe-area-inset-top)); left: 16px;
