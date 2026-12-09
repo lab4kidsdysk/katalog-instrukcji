@@ -434,13 +434,19 @@ function autoryzuj() {
 }
 
 function isInsideRoot_(file, rootId) {
-  const parents = file.getParents();
-  while (parents.hasNext()) {
-    const setFolder = parents.next();
-    const grand = setFolder.getParents();
-    while (grand.hasNext()) {
-      if (grand.next().getId() === rootId) return true;
+  // Plik może leżeć w folderze zestawu albo w jego podfolderze (grupie), a nawet głębiej:
+  // idziemy w górę drzewa folderów (maks. 5 poziomów) i szukamy folderu z instrukcjami.
+  let level = [];
+  const ps = file.getParents();
+  while (ps.hasNext()) level.push(ps.next());
+  for (let depth = 0; depth < 5 && level.length; depth++) {
+    const next = [];
+    for (const f of level) {
+      if (f.getId() === rootId) return depth > 0; // plik musi być w folderze zestawu, nie luzem w głównym
+      const gp = f.getParents();
+      while (gp.hasNext()) next.push(gp.next());
     }
+    level = next;
   }
   return false;
 }
