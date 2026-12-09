@@ -44,12 +44,17 @@ async function callScript(cfg, params, timeoutMs = 90000) {
   return data;
 }
 
-async function fetchList(cfg) {
+async function fetchList(cfg, force) {
   if (cfg.demo) {
     const res = await fetch('demo/catalog.json', { cache: 'no-store' });
     return res.json();
   }
-  return callScript(cfg, { action: 'list' }, 150000);
+  const t0 = Date.now();
+  const list = await callScript(cfg, force ? { action: 'list', force: '1' } : { action: 'list' }, 150000);
+  // Do podglądu w Ustawieniach: ile trwało sprawdzenie i jaką metodą.
+  await db.put('kv', 'listInfo', { at: Date.now(), ms: Date.now() - t0, scriptMs: list.ms ?? null,
+    method: list.method || 'old', fastError: list.fastError || null });
+  return list;
 }
 
 function b64ToBytes(b64) {
@@ -104,18 +109,18 @@ async function setThumbPage(id, page) {
 let running = null;
 export function isRunning() { return !!running; }
 
-export function sync() {
-  if (!running) running = doSync().finally(() => { running = null; });
+export function sync(force = false) {
+  if (!running) running = doSync(force).finally(() => { running = null; });
   return running;
 }
 
-async function doSync() {
+async function doSync(force) {
   const cfg = getConfig();
   if (!cfg) throw new Error('Aplikacja nie jest jeszcze połączona z Dyskiem. Otwórz Ustawienia.');
   if (!navigator.onLine) throw new Error('Brak internetu. Synchronizacja będzie możliwa po połączeniu z Wi-Fi.');
 
   emit('progress', { text: 'Sprawdzam listę instrukcji…', value: null });
-  const list = await fetchList(cfg);
+  const list = await fetchList(cfg, force);
   const catalog = { generatedAt: list.generatedAt || Date.now(), sets: list.sets || [] };
   await db.put('kv', 'catalog', catalog);
   emit('catalog');

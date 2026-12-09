@@ -77,7 +77,10 @@ function doGet(e) {
     if (p.key !== key) return json_({ ok: false, error: 'Zły klucz.' });
 
     if (p.action === 'list') {
-      return json_(Object.assign({ ok: true }, buildCatalog_()));
+      const t0 = Date.now();
+      const cat = listCached_(p.force === '1');
+      cat.ms = Date.now() - t0;
+      return json_(Object.assign({ ok: true }, cat));
     }
     if (p.action === 'chunk') {
       return json_(chunk_(p.id, Number(p.start) || 0, Number(p.length) || MAX_CHUNK));
@@ -99,11 +102,12 @@ function buildCatalog_() {
   // 1. Pliki z Dysku. Szybka droga: kilka zapytań do Drive API zamiast setek pojedynczych
   //    (kilka sekund zamiast kilkudziesięciu). Jeśli brak uprawnień (nie uruchomiono „autoryzuj”),
   //    używamy starej, wolniejszej metody.
-  let sets;
+  let sets, method = 'fast', fastError = null;
   try {
     sets = listSetsFast_(rootId);
   } catch (e) {
     Logger.log('Szybka lista niedostępna (' + e + '), używam wolniejszej metody.');
+    method = 'slow'; fastError = String(e && e.message || e).slice(0, 200);
     sets = listSetsSlow_(rootId);
   }
   sets.forEach(function (s) {
@@ -161,7 +165,61 @@ function buildCatalog_() {
   // 3. Zapisz aktualną listę do arkusza – tylko jeśli coś się zmieniło (zapis trwa najdłużej).
   writeSheet_(sheet, rows);
 
-  return { generatedAt: Date.now(), sets: sets };
+  return { generatedAt: Date.now(), sets: sets, method: method, fastError: fastError };
+}
+
+// ---- Pamięć podręczna listy ----
+// Gotowa lista jest zapamiętywana. Przy każdym sprawdzeniu pytamy Dysk jednym krótkim zapytaniem
+// „czy coś się zmieniło od ostatniego razu?” (lista zmian Dysku). Jeśli nie – oddajemy zapamiętaną
+// listę od razu. Jeśli tak (nowy plik, zmiana nazwy, wpis w arkuszu…) – budujemy listę od nowa.
+const CACHE_KEY = 'katalog-v3';
+function listCached_(force) {
+  const props = PropertiesService.getScriptProperties();
+  if (!force) {
+    try {
+      const token = props.getProperty('CHANGES_TOKEN');
+      const cached = token && cacheGet_();
+      if (cached) {
+        const r = driveGet_('changes?pageSize=1&includeRemoved=true&supportsAllDrives=true&includeItemsFromAllDrives=true' +
+          '&fields=' + encodeURIComponent('changes(fileId)') + '&pageToken=' + encodeURIComponent(token));
+        if (!r.changes || !r.changes.length) { cached.method = 'cache'; return cached; }
+      }
+    } catch (e) { Logger.log('Pamięć listy niedostępna: ' + e); }
+  }
+  const cat = buildCatalog_();
+  if (cat.method === 'fast') {
+    try {
+      // Znacznik pobieramy PO zbudowaniu listy, żeby nasz własny zapis arkusza nie liczył się jako zmiana.
+      props.setProperty('CHANGES_TOKEN', driveGet_('changes/startPageToken?supportsAllDrives=true').startPageToken);
+      cachePut_(cat);
+    } catch (e) { Logger.log('Nie udało się zapamiętać listy: ' + e); }
+  }
+  return cat;
+}
+function driveGet_(path) {
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/' + path,
+    { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('Drive API ' + res.getResponseCode());
+  return JSON.parse(res.getContentText());
+}
+// CacheService trzyma max 100 KB na wpis i 6 godzin – dzielimy listę na kawałki.
+function cachePut_(obj) {
+  const str = JSON.stringify(obj), size = 90000, parts = {};
+  const n = Math.ceil(str.length / size);
+  for (let i = 0; i < n; i++) parts[CACHE_KEY + ':' + i] = str.slice(i * size, (i + 1) * size);
+  parts[CACHE_KEY + ':n'] = String(n);
+  CacheService.getScriptCache().putAll(parts, 21600);
+}
+function cacheGet_() {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get(CACHE_KEY + ':n'));
+  if (!n) return null;
+  const keys = [];
+  for (let i = 0; i < n; i++) keys.push(CACHE_KEY + ':' + i);
+  const got = cache.getAll(keys);
+  let str = '';
+  for (let i = 0; i < n; i++) { if (got[keys[i]] == null) return null; str += got[keys[i]]; }
+  return JSON.parse(str);
 }
 
 /** Wszystkie wyniki zapytania do Drive API (z kolejnymi stronami). */

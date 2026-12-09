@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -236,6 +236,7 @@ async function renderSettings() {
   setHeader('Ustawienia', true);
   const cfg = getConfig() || {};
   const lastSync = await db.get('kv', 'lastSync');
+  const listInfo = await db.get('kv', 'listInfo');
   let usage = '';
   if (navigator.storage?.estimate) {
     const e = await navigator.storage.estimate();
@@ -264,6 +265,7 @@ async function renderSettings() {
       <p>${usage}</p>
       <p>Pobrane instrukcje: ${Object.keys(downloaded).length}</p>
       <p>Okładki zestawów: ${coverInfo()}</p>
+      <p>Ostatnie sprawdzenie listy: ${listInfoText(listInfo)}</p>
       <button class="btn ghost" id="wipe">Usuń pobrane instrukcje z urządzenia</button>
       <p class="meta" style="margin-top:14px">Wersja aplikacji: ${APP_VERSION}</p>
     </div>`;
@@ -296,6 +298,13 @@ function extraLabel(f) {
 }
 
 // Diagnostyka okładek: stary skrypt w ogóle nie wysyła pola „cover”.
+function listInfoText(i) {
+  if (!i) return 'brak danych';
+  const sec = ms => (ms / 1000).toLocaleString('pl-PL', { maximumFractionDigits: 1 }) + ' s';
+  const how = { cache: 'zapamiętana lista (najszybciej)', fast: 'szybka metoda', slow: 'wolna metoda – uruchom „autoryzuj” w skrypcie', old: 'stara wersja skryptu – wklej nowy Code.gs' }[i.method] || i.method;
+  return `${sec(i.ms)}${i.scriptMs != null ? ` (w tym skrypt ${sec(i.scriptMs)})` : ''} · ${how}${i.fastError ? ` · błąd: ${esc(i.fastError)}` : ''}`;
+}
+
 function coverInfo() {
   const sets = catalog?.sets || [];
   if (!sets.length) return 'brak danych (zsynchronizuj)';
@@ -451,7 +460,7 @@ async function runSync(manual) {
   if (isRunning()) return;
   $('syncBtn').classList.add('spinning');
   try {
-    const r = await sync();
+    const r = await sync(!!manual);
     status.hidden = true;
     await loadState();
     if (!viewerOpen()) route();
