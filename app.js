@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.17.1';
+const APP_VERSION = '1.18.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -535,7 +535,7 @@ events.addEventListener('file', async e => {
 
 async function runSync(manual) {
   if (isRunning()) return;
-  $('syncBtn').classList.add('spinning');
+  $('syncBtn').classList.add('spinning'); document.querySelector('.topbar').classList.add('syncing');
   try {
     const r = await sync(!!manual);
     status.hidden = true;
@@ -555,7 +555,7 @@ async function runSync(manual) {
     if (manual) showStatus(e.message, undefined, true);
     else status.hidden = true;
   } finally {
-    $('syncBtn').classList.remove('spinning');
+    $('syncBtn').classList.remove('spinning'); document.querySelector('.topbar').classList.remove('syncing');
     setTimeout(backfillPageCounts, 500);
   }
 }

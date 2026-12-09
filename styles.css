@@ -41,51 +41,69 @@ svg { width: 24px; height: 24px; fill: currentColor; display: block; }
 [hidden] { display: none !important; }
 
 /* ---------- Pasek górny: biały, „szklany”, z cienką kolorową linią ---------- */
+/* ---------- Górny pasek: żółty jak u Lab4Kids, czarne obrysy jak w logo, zębatki w tle ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 10;
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 12px;
   padding: 10px 18px; padding-top: max(10px, env(safe-area-inset-top));
-  background: rgba(255,255,255,.86); color: var(--black);
-  backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px);
-  box-shadow: 0 1px 0 rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.04);
+  background: var(--yellow); color: var(--black);
+  border-bottom: 3px solid var(--black);
 }
-.topbar::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px;
-  background: linear-gradient(90deg, var(--yellow), var(--red) 35%, var(--green) 68%, var(--blue));
+.topbar > :not(.topbar-gears) { position: relative; z-index: 1; }
+.topbar-gears { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.topbar-gears .g { position: absolute; fill: #e8a91a; }
+.topbar-gears .g1 { width: 132px; height: 132px; right: 205px; top: -46px; }
+.topbar-gears .g2 { width: 90px; height: 90px; right: 145px; top: 22px; }
+.topbar-gears .g3 { width: 64px; height: 64px; right: 270px; top: 44px; fill: #eab12e; }
+/* Podczas synchronizacji zębatki się kręcą (zazębione: przeciwne kierunki, tempo wg liczby zębów). */
+.topbar.syncing .g1 { animation: spin 6s linear infinite; }
+.topbar.syncing .g2 { animation: spin 4s linear infinite reverse; }
+.topbar.syncing .g3 { animation: spin 3s linear infinite reverse; }
+@media (prefers-reduced-motion: reduce) { .topbar.syncing .g { animation: none; } }
+
+.logo {
+  display: block; flex: none; padding: 5px 10px; border-radius: 14px;
+  background: #fff; border: 2.5px solid var(--black); box-shadow: 3px 3px 0 var(--black);
+  transition: transform .12s, box-shadow .12s;
 }
-.logo { display: block; flex: none; transition: transform .15s; }
-.logo:active { transform: scale(.94); }
-.logo img { height: 44px; width: auto; display: block; }
+.logo:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black); }
+.logo img { height: 38px; width: auto; display: block; }
 .topbar h1 {
-  flex: 1; margin: 0 4px; font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em;
+  flex: 1; margin: 0 4px; font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.icon-btn, .sync-btn {
+  border: 2.5px solid var(--black); box-shadow: 3px 3px 0 var(--black); cursor: pointer;
+  transition: transform .12s, box-shadow .12s, background .15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.icon-btn:active, .sync-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black); }
 .icon-btn {
-  border: 0; background: transparent; color: inherit;
-  width: 44px; height: 44px; border-radius: 50%;
-  display: grid; place-items: center; flex: none; transition: background .15s, transform .1s;
+  display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0;
+  border-radius: 14px; background: #fff; color: var(--black);
 }
-.icon-btn:hover { background: rgba(0,0,0,.05); }
-.icon-btn:active { background: rgba(0,0,0,.09); transform: scale(.92); }
+.icon-btn svg { width: 24px; height: 24px; fill: currentColor; }
+.icon-btn:hover { background: #fff8e6; }
 .sync-btn {
-  display: flex; align-items: center; gap: 8px;
-  border: 0; border-radius: 999px; padding: 10px 18px;
-  background: var(--green); color: #fff; font-weight: 700; font-size: .9rem;
-  box-shadow: 0 2px 8px rgba(134,184,64,.35);
-  transition: transform .1s, box-shadow .15s, filter .15s;
+  display: flex; align-items: center; gap: 8px; flex: none; height: 46px; padding: 0 18px;
+  border-radius: 14px; background: var(--green); color: #fff; font: inherit; font-weight: 700; font-size: .95rem;
+  text-shadow: 0 1px 0 rgba(0,0,0,.18);
 }
-.sync-btn:hover { box-shadow: 0 4px 14px rgba(134,184,64,.45); }
-.sync-btn:active { transform: scale(.95); }
-.sync-btn svg { width: 19px; height: 19px; }
+.sync-btn:hover { background: #7aad35; }
+.sync-btn svg { width: 20px; height: 20px; fill: currentColor; }
 .sync-btn.spinning svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 600px) {
-  .sync-btn span { display: none; } .sync-btn { padding: 10px; }
-  .logo img { height: 36px; }
-  .topbar h1 { font-size: 1.05rem; }
+  .topbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .sync-btn span { display: none; } .sync-btn { padding: 0 11px; }
+  .logo { padding: 4px 7px; border-radius: 12px; }
+  .logo img { height: 30px; }
+  .topbar h1 { font-size: 1.08rem; }
+  .icon-btn, .sync-btn { height: 42px; } .icon-btn { width: 42px; }
+  .topbar:has(#backBtn:not([hidden])) .logo { display: none; }
+  .topbar-gears .g1 { right: 120px; } .topbar-gears .g2 { right: 62px; } .topbar-gears .g3 { right: 185px; }
 }
 
-/* ---------- Pasek statusu synchronizacji ---------- */
 .status {
   margin: 14px auto 0; max-width: 1368px; width: calc(100% - 32px);
   background: #fff; padding: 12px 16px; font-size: .9rem; font-weight: 600; border-radius: 14px;
