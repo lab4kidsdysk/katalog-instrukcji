@@ -1,9 +1,9 @@
 // Główna logika aplikacji: ekrany, nawigacja, ustawienia, automatyczna synchronizacja.
 import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
-import { openViewer, closeViewer, isOpen as viewerOpen, state as viewerState } from './viewer.js';
+import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.17.1';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -15,7 +15,7 @@ const ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 1
 const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
 
 let homeQ = ''; // wyszukiwanie na stronie głównej – zostaje po powrocie z instrukcji
-let catalog = null, downloaded = {}, covers = {}, pageCounts = {}, recent = [], lastPages = {};
+let catalog = null, downloaded = {}, covers = {}, pageCounts = {};
 const thumbUrls = new Map();
 
 // ---------- Pomocnicze ----------
@@ -59,15 +59,13 @@ async function fillThumbs() {
 }
 async function loadState(light = false) {
   // light: bez ponownego czytania całej listy (po każdym pobranym pliku zmienia się tylko reszta).
-  const keys = light ? ['downloaded', 'covers', 'pageCounts', 'recent', 'pages'] : ['catalog', 'downloaded', 'covers', 'pageCounts', 'recent', 'pages'];
+  const keys = light ? ['downloaded', 'covers', 'pageCounts'] : ['catalog', 'downloaded', 'covers', 'pageCounts'];
   const v = await db.getMany('kv', keys);
   const m = Object.fromEntries(keys.map((k, i) => [k, v[i]]));
   if (!light) catalog = m.catalog || null;
   downloaded = m.downloaded || {};
   covers = m.covers || {};
   pageCounts = m.pageCounts || {};
-  recent = m.recent || [];
-  lastPages = m.pages || {};
 }
 
 // Policz strony instrukcji pobranych wcześniej – w tle, po jednej, z zapisem po każdej.
@@ -145,13 +143,12 @@ const findFile = id => {
 const fold = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
 const matches = (name, q) => !q || q.split(/\s+/).every(w => fold(name).includes(w));
 
-// Karta instrukcji (lista w zestawie, wyniki wyszukiwania, ostatnio otwierane).
-// opts.set – pokaż nazwę zestawu i kolor zestawu na karcie; opts.progress – „strona X z Y”.
+// Karta instrukcji (lista w zestawie, wyniki wyszukiwania).
+// opts.set – pokaż nazwę zestawu i kolor zestawu na karcie (wyniki wyszukiwania).
 function fileCard(f, i, opts = {}) {
   const ok = sameTime(downloaded[f.id], f.modified);
   const color = opts.set ? ` c${setStyle(opts.set, orderedSets().indexOf(opts.set)).color}` : '';
   const pc = pageCounts[f.id];
-  const last = lastPages[f.id];
   return `<button class="tile${color} ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
     <div class="thumb"><div class="inner" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div></div>
     <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
@@ -159,7 +156,6 @@ function fileCard(f, i, opts = {}) {
     <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
     ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
     ${pc ? `<div class="pieces pages">${ICON_PAGES}${pc} ${plural(pc, 'strona', 'strony', 'stron')}</div>` : ''}</div>
-    ${opts.progress && last > 1 && pc ? `<div class="read"><div class="read-bar" style="width:${Math.round(Math.min(1, last / pc) * 100)}%"></div></div><div class="tile-sub">Strona ${last} z ${pc}</div>` : ''}
     ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
   </button>`;
 }
@@ -197,7 +193,6 @@ async function renderHome() {
   }
   const lastSync = await db.get('kv', 'lastSync');
   const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
-  const recentCards = recent.map(r => findFile(r.id)).filter(x => x && downloaded[x.file.id]).slice(0, 6);
   const prevQ = homeQ;
   const hadFocus = document.activeElement?.id === 'hq';
   view.innerHTML = `
@@ -207,9 +202,6 @@ async function renderHome() {
       <input id="hq" type="search" placeholder="Szukaj we wszystkich zestawach…" value="${esc(prevQ)}"></div></div>
     <div id="homeResults"></div>
     <div id="homeMain">
-    ${recentCards.length ? `<h3 class="section-title">Ostatnio otwierane</h3>
-      <div class="grid small accent-mixed recent">${recentCards.map((x, i) => fileCard(x.file, i, { set: x.set, progress: true })).join('')}</div>
-      <h3 class="section-title">Zestawy</h3>` : ''}
     <div class="grid">${orderedSets().map((s, i) => {
       const have = s.files.filter(f => sameTime(downloaded[f.id], f.modified)).length;
       const first = s.files.find(f => downloaded[f.id]);
@@ -222,7 +214,6 @@ async function renderHome() {
       </button>`;
     }).join('')}</div></div>`;
   view.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { location.hash = '#/set/' + encodeURIComponent(b.dataset.set); });
-  bindFileCards($('homeMain'));
   const search = () => {
     const q = fold($('hq').value.trim());
     $('homeMain').hidden = !!q;
@@ -433,8 +424,6 @@ async function routeInner() {
   const id = arg ? decodeURIComponent(arg) : '';
 
   if (page !== 'view' && viewerOpen()) {
-    const cur = viewerState();
-    if (cur.fileId) lastPages[cur.fileId] = cur.page;
     closeViewer();
     setTimeout(backfillPageCounts, 500);
     if (page === 'set' && view.dataset.set === id) return; // wracamy z PDF-a do tej samej listy
@@ -455,18 +444,11 @@ async function routeInner() {
       history.back();
       return;
     }
-    rememberOpened(id);
     try { await openViewer(found.file, blob); }
     catch (e) { console.error(e); toast('Nie udało się otworzyć pliku PDF.'); history.back(); }
     return;
   }
   return renderHome();
-}
-async function rememberOpened(id) {
-  const list = ((await db.get('kv', 'recent')) || []).filter(r => r.id !== id);
-  list.unshift({ id, at: Date.now() });
-  recent = list.slice(0, 12);
-  await db.put('kv', 'recent', recent);
 }
 let navigatedInApp = false, animateNext = true;
 window.addEventListener('hashchange', () => { navigatedInApp = true; animateNext = true; route(); });
