@@ -384,3 +384,7 @@ main.anim .panel { animation: rise .24s cubic-bezier(.2,.8,.2,1) both; }
 /* Wyniki wyszukiwania na stronie głównej */
 .tile .set-name { margin-top: 2px; font-weight: 600; color: var(--accent); }
 #homeResults .meta { margin: -8px 2px 12px; }
+
+/* Bez zwykłego paska przewijania przeglądarki – zostaje tylko nasz suwak (przewijanie kółkiem/palcem działa normalnie). */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
