@@ -388,3 +388,31 @@ main.anim .panel { animation: rise .24s cubic-bezier(.2,.8,.2,1) both; }
 /* Bez zwykłego paska przewijania przeglądarki – zostaje tylko nasz suwak (przewijanie kółkiem/palcem działa normalnie). */
 html { scrollbar-width: none; }
 html::-webkit-scrollbar { display: none; }
+
+/* Przełączniki grup (podfoldery w zestawie) */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; }
+.chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px 0 10px;
+  border: 0; border-radius: 999px; background: #fff; color: #777; font-weight: 700; font-size: .9rem;
+  box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 3px 10px rgba(0,0,0,.06);
+  transition: background .18s, color .18s, transform .12s cubic-bezier(.2,.8,.2,1), box-shadow .18s;
+}
+.chip:active { transform: scale(.95); }
+.chip-check { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #eceef0; transition: background .18s; }
+.chip-check svg { width: 15px; height: 15px; opacity: 0; transition: opacity .15s; }
+.chip-n { font-size: .78rem; padding: 2px 7px; border-radius: 999px; background: #f1f2f4; color: #888; }
+.chip.on {
+  color: #fff;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 88%, #fff), color-mix(in srgb, var(--accent) 100%, #000 12%));
+  box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.chip.on .chip-check { background: rgba(255,255,255,.95); color: var(--accent); }
+.chip.on .chip-check svg { opacity: 1; }
+.chip.on .chip-n { background: rgba(255,255,255,.25); color: #fff; }
+.tile .group-name { margin-top: 2px; color: var(--accent); font-weight: 700; font-size: .8rem; }
+@media (max-width: 600px) {
+  /* Na telefonie przełączniki w jednym rzędzie, przewijane palcem w bok. */
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin: -4px -12px 0; padding: 4px 12px 10px; flex-basis: calc(100% + 24px); max-width: none; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; height: 38px; font-size: .86rem; }
+}

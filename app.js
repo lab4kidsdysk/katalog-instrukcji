@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.21.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -152,7 +152,7 @@ function fileCard(f, i, opts = {}) {
   return `<button class="tile${color} ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
     <div class="thumb"><div class="inner" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div></div>
     <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
-    ${opts.set ? `<div class="tile-sub set-name">${esc(opts.set.name)}</div>` : ''}
+    ${opts.set ? `<div class="tile-sub set-name">${esc(opts.set.name)}${f.group ? ' · ' + esc(f.group) : ''}</div>` : (f.group ? `<div class="tile-sub group-name">${esc(f.group)}</div>` : '')}
     <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
     ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
     ${pc ? `<div class="pieces pages">${ICON_PAGES}${pc} ${plural(pc, 'strona', 'strony', 'stron')}</div>` : ''}</div>
@@ -259,10 +259,11 @@ async function renderSet(setId) {
   const set = findSet(setId);
   if (!set) { location.replace('#/'); return; }
   setHeader(set.name, true);
+  const accent = 'accent-c' + setStyle(set, orderedSets().indexOf(set)).color;
   const prev = { q: view.querySelector('#q')?.value || '', focus: document.activeElement?.id === 'q' };
   const sort = localStorage.getItem('sort') || 'name';
   view.innerHTML = `
-    <div class="toolbar">
+    <div class="toolbar ${accent}">
       <div class="search"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
       <input id="q" type="search" placeholder="Szukaj instrukcji…" value="${esc(prev.q)}"></div>
       <select id="sort" aria-label="Sortowanie">
@@ -273,13 +274,15 @@ async function renderSet(setId) {
         <option value="pagesDesc">Najwięcej stron</option>
         <option value="newest">Najnowsze</option>
       </select>
+      ${groupChips(set)}
     </div>
     <div class="grid small accent-c${setStyle(set, orderedSets().indexOf(set)).color}" id="list"></div>`;
   $('sort').value = sort;
   const draw = () => {
     const q = fold($('q').value.trim());
     const s = $('sort').value;
-    let files = set.files.filter(f => matches(f.name, q));
+    const hidden = hiddenGroups(set.id);
+    let files = set.files.filter(f => !hidden.has(f.group || '') && matches(f.name, q));
     const p = f => (f.pieces ?? null);
     const pg = f => (pageCounts[f.id] ?? null);
     const cmpName = (a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true });
@@ -296,6 +299,14 @@ async function renderSet(setId) {
     setTimeout(updateFastScroll, 30);
     fillThumbs();
   };
+  view.querySelectorAll('[data-group]').forEach(b => b.onclick = () => {
+    const h = hiddenGroups(set.id), g = b.dataset.group;
+    if (h.has(g)) h.delete(g); else h.add(g);
+    localStorage.setItem('hiddenGroups:' + set.id, JSON.stringify([...h]));
+    b.classList.toggle('on', !h.has(g));
+    b.setAttribute('aria-pressed', String(!h.has(g)));
+    view.classList.remove('anim'); draw();
+  });
   $('q').oninput = () => { view.classList.remove('anim'); draw(); };
   $('sort').onchange = () => { localStorage.setItem('sort', $('sort').value); view.classList.add('anim'); draw(); };
   draw();
@@ -362,6 +373,25 @@ async function renderSettings() {
     if (!confirm('Usunąć wszystkie pobrane instrukcje z tego urządzenia? Pobiorą się ponownie przy następnej synchronizacji.')) return;
     await wipe(true);
   };
+}
+
+// Grupy = podfoldery w folderze zestawu (np. „Oryginalne”, „Kupione”, „Nasze”).
+// Przełączniki pokazują/ukrywają grupy; wybór zapamiętany osobno dla każdego zestawu.
+function hiddenGroups(setId) {
+  try { return new Set(JSON.parse(localStorage.getItem('hiddenGroups:' + setId)) || []); } catch { return new Set(); }
+}
+function groupChips(set) {
+  const counts = new Map();
+  for (const f of set.files) counts.set(f.group || '', (counts.get(f.group || '') || 0) + 1);
+  const named = [...counts.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pl', { numeric: true }));
+  if (!named.length) return '';
+  const order = counts.has('') ? [...named, ''] : named;
+  const hidden = hiddenGroups(set.id);
+  return `<div class="chips" role="group" aria-label="Grupy instrukcji">${order.map(g => {
+    const on = !hidden.has(g);
+    return `<button class="chip ${on ? 'on' : ''}" data-group="${esc(g)}" aria-pressed="${on}">
+      <span class="chip-check"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>${esc(g || 'Pozostałe')}<span class="chip-n">${counts.get(g)}</span></button>`;
+  }).join('')}</div>`;
 }
 
 // Plakietka „dodatkowe części” (kolumna w arkuszu albo „WYMAGA CZĘŚCI” w nazwie pliku).
