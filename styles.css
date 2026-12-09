@@ -420,3 +420,25 @@ html::-webkit-scrollbar { display: none; }
 .sets-chips { margin-top: 12px; }
 .panel .sets-chips { flex-wrap: wrap !important; overflow: visible !important; margin-left: 0 !important; margin-right: 0 !important; padding: 0 !important; }
 .sizes tr.off td { color: #aaa; }
+/* Lista zestawów z suwakami on/off (Ustawienia) */
+.set-switches { margin-top: 12px; border-radius: 14px; overflow: hidden; border: 1px solid #eceef0; }
+.set-switch {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 13px 16px; border: 0; background: #fff;
+  text-align: left; color: inherit; border-bottom: 1px solid #eceef0; transition: background .15s;
+}
+.set-switch:last-child { border-bottom: 0; }
+.set-switch:active { background: #f7f8f9; }
+.set-switch .ss-name { flex: 1; font-weight: 700; display: flex; flex-direction: column; gap: 2px; }
+.set-switch .ss-meta { font-size: .8rem; color: var(--muted); font-weight: 600; }
+.set-switch:not(.on) .ss-name { color: #999; }
+.set-switch:not(.on) .dot { background: #c9ccd0; box-shadow: 0 0 0 4px #eff0f1; }
+.switch {
+  position: relative; flex: none; width: 52px; height: 30px; border-radius: 999px; background: #d5d8dc;
+  transition: background .2s;
+}
+.knob {
+  position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s cubic-bezier(.2,.8,.2,1);
+}
+.set-switch.on .switch { background: var(--accent); }
+.set-switch.on .knob { transform: translateX(22px); }

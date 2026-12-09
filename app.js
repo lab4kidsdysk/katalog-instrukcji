@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime, getExcludedSets, setExcludedSets } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.22.0';
+const APP_VERSION = '1.22.1';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -370,7 +370,7 @@ async function renderSettings() {
     if (ex.has(id)) ex.delete(id); else ex.add(id);
     setExcludedSets(ex);
     b.classList.toggle('on', !ex.has(id));
-    b.setAttribute('aria-pressed', String(!ex.has(id)));
+    b.setAttribute('aria-checked', String(!ex.has(id)));
     $('setsNote').hidden = false;
   });
   $('syncNow') && ($('syncNow').onclick = () => runSync(true));
@@ -430,10 +430,11 @@ function setsPanel() {
   return `<div class="panel">
       <h2>Zestawy na tym urządzeniu</h2>
       <p>Pobierane i widoczne są tylko włączone zestawy. Pliki wyłączonych zestawów zostaną usunięte z tego urządzenia przy najbliższej synchronizacji (zwolni się miejsce). Ustawienie dotyczy tylko tego urządzenia.</p>
-      <div class="chips sets-chips">${sets.map((s, i) => {
+      <div class="set-switches">${sets.map((s, i) => {
         const on = !ex.has(s.id), n = s.files.reduce((b, f) => b + (f.size || 0), 0);
-        return `<button class="chip c${setStyle(s, i).color} ${on ? 'on' : ''}" data-sync-set="${esc(s.id)}" aria-pressed="${on}">
-          <span class="chip-check"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>${esc(s.name)}<span class="chip-n">${fmtSize(n)}</span></button>`;
+        return `<button class="set-switch c${setStyle(s, i).color} ${on ? 'on' : ''}" data-sync-set="${esc(s.id)}" role="switch" aria-checked="${on}">
+          <span class="dot"></span><span class="ss-name">${esc(s.name)}<span class="ss-meta">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')} · ${fmtSize(n)}</span></span>
+          <span class="switch"><span class="knob"></span></span></button>`;
       }).join('')}</div>
       <p id="setsNote" class="meta" hidden style="margin-top:12px">Zmiany zadziałają po synchronizacji. <button class="btn secondary" id="syncNow" style="margin:0 0 0 8px;padding:8px 16px">Synchronizuj teraz</button></p>
     </div>`;
