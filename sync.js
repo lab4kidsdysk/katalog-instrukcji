@@ -99,6 +99,11 @@ async function downloadFile(cfg, file, onProgress) {
   return new Blob(parts, { type: file.mime || 'application/pdf' });
 }
 
+const PARALLEL = 3; // ile plików pobierać naraz
+// Kolejka: zadania przekazane tutaj wykonują się po jednym (zapis do pamięci + miniaturka).
+let chain = Promise.resolve();
+function serial(fn) { const p = chain.then(fn); chain = p.catch(() => {}); return p; }
+
 async function setThumbPage(id, page) {
   const m = (await db.get('kv', 'thumbPages')) || {};
   m[id] = page;
@@ -183,39 +188,56 @@ async function doSync(force) {
     } catch (e) { console.warn('Miniaturka', f.name, e); }
   }
 
-  // Pobierz nowe i zmienione.
+  // Pobierz nowe i zmienione – kilka plików naraz (szybciej), ale miniaturki robimy po kolei,
+  // żeby nie zapchać pamięci tabletu przy dużych PDF-ach.
   const todo = all.filter(f => !sameTime(downloaded[f.id], f.modified));
   const totalBytes = todo.reduce((n, f) => n + (f.size || 1), 0) || 1;
-  let doneBytes = 0, failed = [], firstError = '';
-  for (let i = 0; i < todo.length; i++) {
-    const f = todo[i];
-    const label = `Pobieram ${i + 1} z ${todo.length}: ${f.name}`;
-    try {
-      const blob = await downloadFile(cfg, f, p =>
-        emit('progress', { text: label, value: (doneBytes + p * (f.size || 1)) / totalBytes }));
-      await db.put('files', f.id, blob);
+  const partial = new Map(); // plik -> pobrane bajty (do paska postępu)
+  let doneBytes = 0, done = 0, added = 0, failed = [], firstError = '', stop = false, next = 0;
+  const report = (label) => {
+    let b = doneBytes; for (const v of partial.values()) b += v;
+    emit('progress', { text: label, value: b / totalBytes });
+  };
+  const worker = async () => {
+    while (!stop && next < todo.length) {
+      const f = todo[next++];
+      const label = () => `Pobieram ${Math.min(done + 1, todo.length)} z ${todo.length}: ${f.name}`;
       try {
-        const { thumb, pages } = await makeThumbnail(blob, f.coverPage ?? null);
-        if (thumb) await db.put('thumbs', f.id, thumb);
-        await setThumbPage(f.id, f.coverPage ?? null);
-        const counts = (await db.get('kv', 'pageCounts')) || {};
-        counts[f.id] = pages;
-        await db.put('kv', 'pageCounts', counts);
-      } catch (e) { console.warn('Miniaturka nie powstała', f.name, e); }
-      downloaded[f.id] = f.modified;
-      await db.put('kv', 'downloaded', downloaded);
-      emit('file', { id: f.id });
-    } catch (e) {
-      console.error(e);
-      failed.push(f.name);
-      if (!firstError) firstError = e.message;
-      if (/internet|połączenia/i.test(e.message)) { failed.push('…'); break; }
+        const blob = await downloadFile(cfg, f, p => { partial.set(f.id, p * (f.size || 1)); report(label()); });
+        await serial(async () => {
+          await db.put('files', f.id, blob);
+          try {
+            const { thumb, pages } = await makeThumbnail(blob, f.coverPage ?? null);
+            if (thumb) await db.put('thumbs', f.id, thumb);
+            await setThumbPage(f.id, f.coverPage ?? null);
+            const counts = (await db.get('kv', 'pageCounts')) || {};
+            counts[f.id] = pages;
+            await db.put('kv', 'pageCounts', counts);
+          } catch (e) { console.warn('Miniaturka nie powstała', f.name, e); }
+          downloaded[f.id] = f.modified;
+          await db.put('kv', 'downloaded', downloaded);
+        });
+        added++;
+        emit('file', { id: f.id });
+      } catch (e) {
+        console.error(e);
+        failed.push(f.name);
+        if (!firstError) firstError = e.message;
+        if (/internet|połączenia|miejsca|quota/i.test(e.message) || e?.name === 'QuotaExceededError') {
+          stop = true;
+          if (e?.name === 'QuotaExceededError' || /miejsca|quota/i.test(e.message)) firstError = 'Brak miejsca w pamięci urządzenia.';
+        }
+      }
+      partial.delete(f.id);
+      doneBytes += f.size || 1;
+      done++;
     }
-    doneBytes += f.size || 1;
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, todo.length) }, worker));
+  const skipped = todo.length - done; // przerwane (brak internetu / miejsca)
 
   failed.push(...coverFailed);
-  const result = { added: todo.length - failed.length + coverFailed.length, removed, failed, error: firstError, at: Date.now() };
-  if (!failed.length) await db.put('kv', 'lastSync', result.at);
+  const result = { added, removed, skipped, failed, error: firstError, at: Date.now() };
+  if (!failed.length && !skipped) await db.put('kv', 'lastSync', result.at);
   return result;
 }

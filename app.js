@@ -1,9 +1,9 @@
 // Główna logika aplikacji: ekrany, nawigacja, ustawienia, automatyczna synchronizacja.
 import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
-import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
+import { openViewer, closeViewer, isOpen as viewerOpen, state as viewerState } from './viewer.js';
 
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -14,7 +14,8 @@ const ICON_PAGES = '<svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zm8 1.5V8h4
 const ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1 5v4H7v2h4v4h2v-4h4v-2h-4V7z"/></svg>';
 const ICON_BRICK = '<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 6h4v3H5zm5 0h4v3h-4zm5 0h4v3h-4z"/></svg>';
 
-let catalog = null, downloaded = {}, covers = {}, pageCounts = {};
+let homeQ = ''; // wyszukiwanie na stronie głównej – zostaje po powrocie z instrukcji
+let catalog = null, downloaded = {}, covers = {}, pageCounts = {}, recent = [], lastPages = {};
 const thumbUrls = new Map();
 
 // ---------- Pomocnicze ----------
@@ -43,24 +44,30 @@ function plural(n, one, few, many) {
   const d = n % 10, t = n % 100;
   return (d >= 2 && d <= 4 && (t < 12 || t > 14)) ? few : many;
 }
-async function thumbUrl(id) {
-  if (thumbUrls.has(id)) return thumbUrls.get(id);
-  const blob = await db.get('thumbs', id);
-  const url = blob ? URL.createObjectURL(blob) : null;
-  thumbUrls.set(id, url);
-  return url;
-}
+// Miniaturki: wszystkie brakujące wczytujemy jednym zapytaniem do pamięci (szybciej na długich listach).
 async function fillThumbs() {
-  for (const elThumb of view.querySelectorAll('[data-thumb]')) {
-    const url = await thumbUrl(elThumb.dataset.thumb);
-    if (url) { elThumb.style.backgroundImage = `url("${url}")`; elThumb.querySelector('svg')?.remove(); }
+  const els = [...view.querySelectorAll('[data-thumb]')];
+  const missing = [...new Set(els.map(e => e.dataset.thumb).filter(id => !thumbUrls.has(id)))];
+  if (missing.length) {
+    const blobs = await db.getMany('thumbs', missing);
+    missing.forEach((id, i) => thumbUrls.set(id, blobs[i] ? URL.createObjectURL(blobs[i]) : null));
+  }
+  for (const elThumb of els) {
+    const url = thumbUrls.get(elThumb.dataset.thumb);
+    if (url && elThumb.isConnected) { elThumb.style.backgroundImage = `url("${url}")`; elThumb.querySelector('svg')?.remove(); }
   }
 }
-async function loadState() {
-  catalog = (await db.get('kv', 'catalog')) || null;
-  downloaded = (await db.get('kv', 'downloaded')) || {};
-  covers = (await db.get('kv', 'covers')) || {};
-  pageCounts = (await db.get('kv', 'pageCounts')) || {};
+async function loadState(light = false) {
+  // light: bez ponownego czytania całej listy (po każdym pobranym pliku zmienia się tylko reszta).
+  const keys = light ? ['downloaded', 'covers', 'pageCounts', 'recent', 'pages'] : ['catalog', 'downloaded', 'covers', 'pageCounts', 'recent', 'pages'];
+  const v = await db.getMany('kv', keys);
+  const m = Object.fromEntries(keys.map((k, i) => [k, v[i]]));
+  if (!light) catalog = m.catalog || null;
+  downloaded = m.downloaded || {};
+  covers = m.covers || {};
+  pageCounts = m.pageCounts || {};
+  recent = m.recent || [];
+  lastPages = m.pages || {};
 }
 
 // Policz strony instrukcji pobranych wcześniej – w tle, po jednej, z zapisem po każdej.
@@ -95,6 +102,13 @@ async function backfillPageCounts() {
     backfilling = false;
   }
 }
+// Odświeżenie ekranu w tle (np. w trakcie synchronizacji) – ale nie wtedy, gdy ktoś coś wpisuje
+// w Ustawieniach albo ogląda instrukcję.
+function softRefresh() {
+  if (viewerOpen()) return;
+  if (location.hash.startsWith('#/settings') && document.activeElement?.matches('input')) return;
+  route();
+}
 function redrawList() {
   if (!viewerOpen() && location.hash.startsWith('#/set/')) route();
 }
@@ -127,6 +141,32 @@ const findFile = id => {
   return null;
 };
 
+// Wyszukiwanie bez względu na wielkość liter i polskie znaki („zaba” znajdzie „Żaba”).
+const fold = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+const matches = (name, q) => !q || q.split(/\s+/).every(w => fold(name).includes(w));
+
+// Karta instrukcji (lista w zestawie, wyniki wyszukiwania, ostatnio otwierane).
+// opts.set – pokaż nazwę zestawu i kolor zestawu na karcie; opts.progress – „strona X z Y”.
+function fileCard(f, i, opts = {}) {
+  const ok = sameTime(downloaded[f.id], f.modified);
+  const color = opts.set ? ` c${setStyle(opts.set, orderedSets().indexOf(opts.set)).color}` : '';
+  const pc = pageCounts[f.id];
+  const last = lastPages[f.id];
+  return `<button class="tile${color} ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
+    <div class="thumb"><div class="inner" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div></div>
+    <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
+    ${opts.set ? `<div class="tile-sub set-name">${esc(opts.set.name)}</div>` : ''}
+    <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
+    ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
+    ${pc ? `<div class="pieces pages">${ICON_PAGES}${pc} ${plural(pc, 'strona', 'strony', 'stron')}</div>` : ''}</div>
+    ${opts.progress && last > 1 && pc ? `<div class="read"><div class="read-bar" style="width:${Math.round(Math.min(1, last / pc) * 100)}%"></div></div><div class="tile-sub">Strona ${last} z ${pc}</div>` : ''}
+    ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
+  </button>`;
+}
+function bindFileCards(root) {
+  root.querySelectorAll('[data-file]').forEach(b => b.onclick = () => { location.hash = '#/view/' + encodeURIComponent(b.dataset.file); });
+}
+
 // ---------- Ekrany ----------
 function setHeader(title, back) {
   $('title').textContent = title;
@@ -157,9 +197,19 @@ async function renderHome() {
   }
   const lastSync = await db.get('kv', 'lastSync');
   const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
+  const recentCards = recent.map(r => findFile(r.id)).filter(x => x && downloaded[x.file.id]).slice(0, 6);
+  const prevQ = homeQ;
+  const hadFocus = document.activeElement?.id === 'hq';
   view.innerHTML = `
     <div class="page-head"><h2>Wybierz zestaw</h2>
     <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p></div>
+    <div class="toolbar"><div class="search"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+      <input id="hq" type="search" placeholder="Szukaj we wszystkich zestawach…" value="${esc(prevQ)}"></div></div>
+    <div id="homeResults"></div>
+    <div id="homeMain">
+    ${recentCards.length ? `<h3 class="section-title">Ostatnio otwierane</h3>
+      <div class="grid small accent-mixed recent">${recentCards.map((x, i) => fileCard(x.file, i, { set: x.set, progress: true })).join('')}</div>
+      <h3 class="section-title">Zestawy</h3>` : ''}
     <div class="grid">${orderedSets().map((s, i) => {
       const have = s.files.filter(f => sameTime(downloaded[f.id], f.modified)).length;
       const first = s.files.find(f => downloaded[f.id]);
@@ -170,8 +220,25 @@ async function renderHome() {
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="M8.6 4.6 16 12l-7.4 7.4 1.4 1.4 8.8-8.8L10 3.2z"/></svg></div>
       </button>`;
-    }).join('')}</div>`;
+    }).join('')}</div></div>`;
   view.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { location.hash = '#/set/' + encodeURIComponent(b.dataset.set); });
+  bindFileCards($('homeMain'));
+  const search = () => {
+    const q = fold($('hq').value.trim());
+    $('homeMain').hidden = !!q;
+    if (!q) { $('homeResults').innerHTML = ''; return; }
+    const hits = [];
+    for (const s of orderedSets()) for (const f of s.files) if (matches(f.name, q) || matches(s.name + ' ' + f.name, q)) hits.push({ s, f });
+    $('homeResults').innerHTML = hits.length
+      ? `<p class="meta">Znaleziono: ${hits.length}</p><div class="grid small accent-mixed">${hits.slice(0, 120).map((h, i) => fileCard(h.f, i, { set: h.s })).join('')}</div>`
+      : '<div class="empty">Nic nie znaleziono.</div>';
+    bindFileCards($('homeResults'));
+    fillThumbs();
+    setTimeout(updateFastScroll, 30);
+  };
+  $('hq').oninput = () => { homeQ = $('hq').value; view.classList.remove('anim'); search(); };
+  if (prevQ) search();
+  if (hadFocus) $('hq').focus();
   fillThumbs();
 }
 
@@ -197,9 +264,9 @@ async function renderSet(setId) {
     <div class="grid small accent-c${setStyle(set, orderedSets().indexOf(set)).color}" id="list"></div>`;
   $('sort').value = sort;
   const draw = () => {
-    const q = $('q').value.trim().toLowerCase();
+    const q = fold($('q').value.trim());
     const s = $('sort').value;
-    let files = set.files.filter(f => f.name.toLowerCase().includes(q));
+    let files = set.files.filter(f => matches(f.name, q));
     const p = f => (f.pieces ?? null);
     const pg = f => (pageCounts[f.id] ?? null);
     const cmpName = (a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true });
@@ -211,18 +278,8 @@ async function renderSet(setId) {
       pagesDesc: (a, b) => (pg(a) === null) - (pg(b) === null) || pg(b) - pg(a) || cmpName(a, b),
       newest: (a, b) => b.modified - a.modified,
     }[s]);
-    $('list').innerHTML = files.length ? files.map((f, i) => {
-      const ok = sameTime(downloaded[f.id], f.modified);
-      return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
-        <div class="thumb"><div class="inner" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div></div>
-        <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
-        <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
-        ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
-        ${pageCounts[f.id] ? `<div class="pieces pages">${ICON_PAGES}${pageCounts[f.id]} ${plural(pageCounts[f.id], 'strona', 'strony', 'stron')}</div>` : ''}</div>
-        ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
-      </button>`;
-    }).join('') : '<div class="empty">Nic nie znaleziono.</div>';
-    $('list').querySelectorAll('[data-file]').forEach(b => b.onclick = () => { location.hash = '#/view/' + encodeURIComponent(b.dataset.file); });
+    $('list').innerHTML = files.length ? files.map((f, i) => fileCard(f, i)).join('') : '<div class="empty">Nic nie znaleziono.</div>';
+    bindFileCards($('list'));
     setTimeout(updateFastScroll, 30);
     fillThumbs();
   };
@@ -242,6 +299,9 @@ async function renderSettings() {
     const e = await navigator.storage.estimate();
     usage = `Zajęte miejsce: ${fmtSize(e.usage || 0)} (dostępne ok. ${fmtSize(e.quota || 0)})`;
   }
+  // „Pamięć trwała” = system nie usunie instrukcji sam z siebie, gdy zabraknie miejsca.
+  const persisted = navigator.storage?.persisted ? await navigator.storage.persisted().catch(() => null) : null;
+  if (persisted !== null) usage += persisted ? ' · pamięć chroniona przed automatycznym czyszczeniem ✔' : ' · pamięć <b>nie</b> jest chroniona – zainstaluj aplikację na ekranie głównym';
   const link = cfg.url ? location.origin + location.pathname + '#setup=' + btoa(JSON.stringify({ url: cfg.url, key: cfg.key })) : '';
   view.innerHTML = `
     <div class="panel">
@@ -285,6 +345,7 @@ async function renderSettings() {
     catch { $('link').select(); toast('Zaznaczono link – skopiuj go ręcznie'); }
   });
   $('wipe').onclick = async () => {
+    if (isRunning()) { toast('Poczekaj, aż skończy się synchronizacja.'); return; }
     if (!confirm('Usunąć wszystkie pobrane instrukcje z tego urządzenia? Pobiorą się ponownie przy następnej synchronizacji.')) return;
     await wipe(true);
   };
@@ -372,6 +433,8 @@ async function routeInner() {
   const id = arg ? decodeURIComponent(arg) : '';
 
   if (page !== 'view' && viewerOpen()) {
+    const cur = viewerState();
+    if (cur.fileId) lastPages[cur.fileId] = cur.page;
     closeViewer();
     setTimeout(backfillPageCounts, 500);
     if (page === 'set' && view.dataset.set === id) return; // wracamy z PDF-a do tej samej listy
@@ -392,11 +455,18 @@ async function routeInner() {
       history.back();
       return;
     }
+    rememberOpened(id);
     try { await openViewer(found.file, blob); }
     catch (e) { console.error(e); toast('Nie udało się otworzyć pliku PDF.'); history.back(); }
     return;
   }
   return renderHome();
+}
+async function rememberOpened(id) {
+  const list = ((await db.get('kv', 'recent')) || []).filter(r => r.id !== id);
+  list.unshift({ id, at: Date.now() });
+  recent = list.slice(0, 12);
+  await db.put('kv', 'recent', recent);
 }
 let navigatedInApp = false, animateNext = true;
 window.addEventListener('hashchange', () => { navigatedInApp = true; animateNext = true; route(); });
@@ -470,15 +540,15 @@ function showStatus(text, value, isError) {
   status.querySelector('.progress-bar').style.width = value == null ? '15%' : Math.round(value * 100) + '%';
 }
 events.addEventListener('progress', e => showStatus(e.detail.text, e.detail.value));
-events.addEventListener('catalog', async () => { await loadState(); if (!viewerOpen()) route(); });
+events.addEventListener('catalog', async () => { await loadState(); softRefresh(); });
 let redrawTimer;
 events.addEventListener('file', async e => {
   const old = thumbUrls.get(e.detail.id);
   if (old) URL.revokeObjectURL(old);
   thumbUrls.delete(e.detail.id);
-  await loadState();
+  await loadState(true);
   clearTimeout(redrawTimer);
-  redrawTimer = setTimeout(() => { if (!viewerOpen()) route(); }, 300);
+  redrawTimer = setTimeout(softRefresh, 300);
 });
 
 async function runSync(manual) {
@@ -488,11 +558,11 @@ async function runSync(manual) {
     const r = await sync(!!manual);
     status.hidden = true;
     await loadState();
-    if (!viewerOpen()) route();
-    if (r.failed.length) {
-      const names = r.failed.filter(n => n !== '…');
-      const list = names.slice(0, 3).join(', ') + (names.length > 3 ? ` i ${names.length - 3} innych` : '');
-      showStatus(`Nie udało się pobrać ${names.length} ${plural(names.length, 'pliku', 'plików', 'plików')} (${list}). ${r.error ? 'Powód: ' + r.error + ' ' : ''}Pozostałe są gotowe. Naciśnij „Synchronizuj”, żeby spróbować ponownie.`, undefined, true);
+    softRefresh();
+    if (r.failed.length || r.skipped) {
+      const names = r.failed, n = names.length + (r.skipped || 0);
+      const list = names.slice(0, 3).join(', ') + (n > 3 ? ` i ${n - 3} ${plural(n - 3, 'inny', 'inne', 'innych')}` : '');
+      showStatus(`Nie udało się pobrać ${n} ${plural(n, 'pliku', 'plików', 'plików')} (${list}). ${r.error ? 'Powód: ' + r.error + ' ' : ''}Pozostałe są gotowe. Naciśnij „Synchronizuj”, żeby spróbować ponownie.`, undefined, true);
     } else if (r.added || r.removed) {
       toast(`Zsynchronizowano: ${r.added} ${plural(r.added, 'nowa/zmieniona', 'nowe/zmienione', 'nowych/zmienionych')}, ${r.removed} ${plural(r.removed, 'usunięta', 'usunięte', 'usuniętych')}`);
     } else if (manual) {

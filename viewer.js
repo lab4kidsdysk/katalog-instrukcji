@@ -13,6 +13,7 @@ const ZOOMS = [1, 1.5, 2, 3];
 let doc = null, fileId = null, pageNum = 1, zoomIdx = 0, renderTask = null, onCloseCb = null;
 
 export function isOpen() { return !el.root.hidden; }
+export function state() { return { fileId, page: pageNum }; }
 
 export async function openViewer(file, blob, onClose) {
   onCloseCb = onClose;
@@ -21,10 +22,11 @@ export async function openViewer(file, blob, onClose) {
   el.root.hidden = false;
   document.body.style.overflow = 'hidden';
   zoomIdx = 0;
+  keepAwake();
   const pages = (await db.get('kv', 'pages')) || {};
   doc = await openPdf(new Uint8Array(await blob.arrayBuffer()));
   pageNum = Math.min(pages[fileId] || 1, doc.numPages);
-  await render();
+  await renderPage();
 }
 
 export function closeViewer() {
@@ -35,13 +37,17 @@ export function closeViewer() {
   if (doc) doc.close();
   doc = null;
   previewCache.clear();
+  pageCache.clear();
+  releaseWakeLock();
   const ctx = el.canvas.getContext('2d');
   el.canvas.width = el.canvas.height = 0;
   ctx && ctx.reset && ctx.reset();
   if (onCloseCb) onCloseCb();
 }
 
-async function render() {
+// Błędy po zamknięciu pliku (np. szybkie wyjście w trakcie rysowania) ignorujemy.
+function render() { return renderPage().catch(e => { if (doc) console.error(e); }); }
+async function renderPage() {
   if (!doc) return;
   const n = pageNum;
   const frac = doc.numPages > 1 ? (n - 1) / (doc.numPages - 1) : 1;
@@ -65,22 +71,57 @@ async function render() {
   let scale = fit * dpr;
   const maxPixels = 16e6;
   if (vp1.width * vp1.height * scale * scale > maxPixels) scale = Math.sqrt(maxPixels / (vp1.width * vp1.height));
-  const viewport = page.getViewport({ scale });
-
-  if (renderTask) renderTask.cancel();
-  const off = document.createElement('canvas');
-  off.width = Math.floor(viewport.width);
-  off.height = Math.floor(viewport.height);
-  renderTask = page.render({ canvas: off, viewport });
-  try { await renderTask.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') return; throw e; }
-  renderTask = null;
-  if (n !== pageNum) return;
+  const key = n + '|' + scale.toFixed(4);
+  let off;
+  if (pageCache.has(key)) {
+    off = await pageCache.get(key); // gotowa (przygotowana wcześniej w tle) – pokazuje się od razu
+    if (!off) pageCache.delete(key);
+  }
+  if (!off) {
+    if (renderTask) renderTask.cancel();
+    const viewport = page.getViewport({ scale });
+    off = document.createElement('canvas');
+    off.width = Math.floor(viewport.width);
+    off.height = Math.floor(viewport.height);
+    renderTask = page.render({ canvas: off, viewport });
+    try { await renderTask.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') return; throw e; }
+    renderTask = null;
+    if (!zoomIdx) remember(key, Promise.resolve(off));
+  }
+  if (n !== pageNum || !doc) return;
   el.canvas.width = off.width;
   el.canvas.height = off.height;
   el.canvas.getContext('2d').drawImage(off, 0, 0);
   el.canvas.classList.remove('flip'); void el.canvas.offsetWidth; el.canvas.classList.add('flip');
   el.canvas.style.width = Math.floor(vp1.width * fit) + 'px';
   el.canvas.style.height = Math.floor(vp1.height * fit) + 'px';
+  // W tle przygotuj następną stronę, żeby „dalej” działało natychmiast.
+  if (n < doc.numPages && !zoomIdx) setTimeout(() => { if (pageNum === n && !zoomIdx) prerender(n + 1, scale); }, 120);
+}
+
+// Pamięć kilku ostatnich wyrenderowanych stron (klucz: strona + skala).
+const pageCache = new Map();
+function remember(key, promise) {
+  pageCache.delete(key);
+  pageCache.set(key, promise);
+  while (pageCache.size > 3) pageCache.delete(pageCache.keys().next().value);
+}
+async function prerender(n, scale) {
+  const key = n + '|' + scale.toFixed(4);
+  if (!doc || pageCache.has(key)) return;
+  const d = doc;
+  const p = (async () => {
+    try {
+      const page = await d.getPage(n);
+      const viewport = page.getViewport({ scale });
+      const off = document.createElement('canvas');
+      off.width = Math.floor(viewport.width);
+      off.height = Math.floor(viewport.height);
+      await page.render({ canvas: off, viewport }).promise;
+      return off;
+    } catch { return null; }
+  })();
+  remember(key, p);
 }
 
 let saveTimer;
@@ -216,3 +257,12 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(render, 150);
 });
+
+// Ekran nie gaśnie, gdy instrukcja jest otwarta (ważne przy budowaniu na zajęciach).
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } }
+  catch { /* np. oszczędzanie baterii – trudno */ }
+}
+function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isOpen()) keepAwake(); });

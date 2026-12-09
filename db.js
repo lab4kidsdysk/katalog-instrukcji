@@ -34,5 +34,15 @@ async function tx(store, mode, fn) {
 export const get = (store, key) => tx(store, 'readonly', s => s.get(key));
 export const put = (store, key, value) => tx(store, 'readwrite', s => s.put(value, key));
 export const del = (store, key) => tx(store, 'readwrite', s => s.delete(key));
+// Wiele odczytów w jednej transakcji (szybciej niż osobno, np. miniaturki całej listy).
+export const getMany = async (store, keyList) => {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(store, 'readonly'), s = t.objectStore(store), out = new Array(keyList.length);
+    keyList.forEach((k, i) => { const r = s.get(k); r.onsuccess = () => { out[i] = r.result; }; });
+    t.oncomplete = () => resolve(out);
+    t.onerror = () => reject(t.error);
+  });
+};
 export const keys = (store) => tx(store, 'readonly', s => s.getAllKeys());
 export const clearAll = async () => { for (const s of STORES) await tx(s, 'readwrite', st => st.clear()); };
