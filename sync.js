@@ -17,6 +17,12 @@ export function setConfig(cfg) {
   else localStorage.removeItem('config');
 }
 
+// ---- Które zestawy synchronizować na tym urządzeniu (Ustawienia) ----
+export function getExcludedSets() {
+  try { return new Set(JSON.parse(localStorage.getItem('excludedSets')) || []); } catch { return new Set(); }
+}
+export function setExcludedSets(set) { localStorage.setItem('excludedSets', JSON.stringify([...set])); }
+
 // ---- Komunikacja ze skryptem Google (albo z danymi demo) ----
 // timeoutMs: po tym czasie przerywamy zapytanie, żeby synchronizacja nigdy nie „zawisła”.
 async function callScript(cfg, params, timeoutMs = 90000) {
@@ -131,7 +137,9 @@ async function doSync(force) {
   emit('catalog');
 
   const downloaded = (await db.get('kv', 'downloaded')) || {};
-  const all = catalog.sets.flatMap(s => s.files);
+  // Wyłączone w Ustawieniach zestawy nie są pobierane, a ich pliki znikają z urządzenia (zwalnia miejsce).
+  const excluded = getExcludedSets();
+  const all = catalog.sets.filter(s => !excluded.has(s.id)).flatMap(s => s.files);
   const wanted = new Set(all.map(f => f.id));
 
   // Usuń z urządzenia instrukcje, których nie ma już na Dysku.

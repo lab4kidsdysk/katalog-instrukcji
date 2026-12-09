@@ -416,3 +416,7 @@ html::-webkit-scrollbar { display: none; }
   .chips::-webkit-scrollbar { display: none; }
   .chip { flex: none; height: 38px; font-size: .86rem; }
 }
+/* Wybór zestawów w Ustawieniach */
+.sets-chips { margin-top: 12px; }
+.panel .sets-chips { flex-wrap: wrap !important; overflow: visible !important; margin-left: 0 !important; margin-right: 0 !important; padding: 0 !important; }
+.sizes tr.off td { color: #aaa; }

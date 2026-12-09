@@ -1,9 +1,9 @@
 // Główna logika aplikacji: ekrany, nawigacja, ustawienia, automatyczna synchronizacja.
 import * as db from './db.js';
-import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
+import { sync, events, getConfig, setConfig, isRunning, sameTime, getExcludedSets, setExcludedSets } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.22.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -35,6 +35,7 @@ function fmtDate(ts) {
   return d.toLocaleDateString('pl-PL') + ', ' + time;
 }
 function fmtSize(b) {
+  if (!b) return '0 kB';
   if (b > 1e9) return (b / 1e9).toFixed(1) + ' GB';
   if (b > 1e6) return (b / 1e6).toFixed(0) + ' MB';
   return Math.max(1, Math.round(b / 1e3)) + ' kB';
@@ -133,6 +134,9 @@ function orderedSets() {
     setStyle(a, 0).order - setStyle(b, 0).order || a.name.localeCompare(b.name, 'pl', { numeric: true }));
 }
 
+// Zestawy włączone na tym urządzeniu (Ustawienia → Zestawy na tym urządzeniu).
+function visibleSets() { const ex = getExcludedSets(); return orderedSets().filter(s => !ex.has(s.id)); }
+
 const findSet = id => catalog?.sets.find(s => s.id === id);
 const findFile = id => {
   for (const s of catalog?.sets || []) { const f = s.files.find(f => f.id === id); if (f) return { set: s, file: f }; }
@@ -213,8 +217,14 @@ async function renderHome() {
       <p>${catalog ? 'Folder na Dysku jest pusty.' : 'Połącz się z Wi-Fi i naciśnij „Synchronizuj”, żeby pobrać instrukcje.'}</p></div>`;
     return;
   }
+  if (!visibleSets().length) {
+    view.innerHTML = `<div class="empty"><h2>Wszystkie zestawy są wyłączone</h2>
+      <p>Włącz zestawy, których używasz na tym urządzeniu, w Ustawieniach.</p><button class="btn" id="goSettings">Otwórz ustawienia</button></div>`;
+    $('goSettings').onclick = () => { location.hash = '#/settings'; };
+    return;
+  }
   const lastSync = await db.get('kv', 'lastSync');
-  const total = catalog.sets.reduce((n, s) => n + s.files.length, 0);
+  const total = visibleSets().reduce((n, s) => n + s.files.length, 0);
   const prevQ = homeQ;
   const hadFocus = document.activeElement?.id === 'hq';
   view.innerHTML = `
@@ -224,11 +234,11 @@ async function renderHome() {
       <input id="hq" type="search" placeholder="Szukaj we wszystkich zestawach…" value="${esc(prevQ)}"></div></div>
     <div id="homeResults"></div>
     <div id="homeMain">
-    <div class="grid">${orderedSets().map((s, i) => {
+    <div class="grid">${visibleSets().map((s, i) => {
       const have = s.files.filter(f => sameTime(downloaded[f.id], f.modified)).length;
       const first = s.files.find(f => downloaded[f.id]);
       const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
-      return `<button class="tile set c${setStyle(s, i).color}" data-set="${esc(s.id)}" style="--i:${Math.min(i, 12)}">
+      return `<button class="tile set c${setStyle(s, orderedSets().indexOf(s)).color}" data-set="${esc(s.id)}" style="--i:${Math.min(i, 12)}">
         <div class="thumb"><div class="inner ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div></div>
         <div class="tile-body"><span class="dot"></span><div class="txt"><div class="tile-title">${esc(s.name)}</div>
         <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
@@ -241,7 +251,7 @@ async function renderHome() {
     $('homeMain').hidden = !!q;
     if (!q) { $('homeResults').innerHTML = ''; return; }
     const hits = [];
-    for (const s of orderedSets()) for (const f of s.files) if (matches(f.name, q) || matches(s.name + ' ' + f.name, q)) hits.push({ s, f });
+    for (const s of visibleSets()) for (const f of s.files) if (matches(f.name, q) || matches(s.name + ' ' + f.name, q)) hits.push({ s, f });
     $('homeResults').innerHTML = hits.length
       ? `<p class="meta">Znaleziono: ${hits.length}</p><div class="grid small accent-mixed">${hits.slice(0, 120).map((h, i) => fileCard(h.f, i, { set: h.s })).join('')}</div>`
       : '<div class="empty">Nic nie znaleziono.</div>';
@@ -343,6 +353,7 @@ async function renderSettings() {
       <input type="text" id="link" value="${esc(link)}" readonly>
       <button class="btn ghost" id="copy">Kopiuj link</button>
     </div>` : ''}
+    ${setsPanel()}
     ${sizesPanel()}
     <div class="panel">
       <h2>Pamięć urządzenia</h2>
@@ -354,6 +365,15 @@ async function renderSettings() {
       <button class="btn ghost" id="wipe">Usuń pobrane instrukcje z urządzenia</button>
       <p class="meta" style="margin-top:14px">Wersja aplikacji: ${APP_VERSION}</p>
     </div>`;
+  view.querySelectorAll('[data-sync-set]').forEach(b => b.onclick = () => {
+    const ex = getExcludedSets(), id = b.dataset.syncSet;
+    if (ex.has(id)) ex.delete(id); else ex.add(id);
+    setExcludedSets(ex);
+    b.classList.toggle('on', !ex.has(id));
+    b.setAttribute('aria-pressed', String(!ex.has(id)));
+    $('setsNote').hidden = false;
+  });
+  $('syncNow') && ($('syncNow').onclick = () => runSync(true));
   $('save').onclick = async () => {
     const url = $('url').value.trim(), key = $('key').value.trim();
     if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(url)) { toast('Adres powinien zaczynać się od https://script.google.com/ i kończyć na /exec'); return; }
@@ -403,6 +423,22 @@ function extraLabel(f) {
 }
 
 // Diagnostyka okładek: stary skrypt w ogóle nie wysyła pola „cover”.
+function setsPanel() {
+  const sets = orderedSets();
+  if (!sets.length) return '';
+  const ex = getExcludedSets();
+  return `<div class="panel">
+      <h2>Zestawy na tym urządzeniu</h2>
+      <p>Pobierane i widoczne są tylko włączone zestawy. Pliki wyłączonych zestawów zostaną usunięte z tego urządzenia przy najbliższej synchronizacji (zwolni się miejsce). Ustawienie dotyczy tylko tego urządzenia.</p>
+      <div class="chips sets-chips">${sets.map((s, i) => {
+        const on = !ex.has(s.id), n = s.files.reduce((b, f) => b + (f.size || 0), 0);
+        return `<button class="chip c${setStyle(s, i).color} ${on ? 'on' : ''}" data-sync-set="${esc(s.id)}" aria-pressed="${on}">
+          <span class="chip-check"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>${esc(s.name)}<span class="chip-n">${fmtSize(n)}</span></button>`;
+      }).join('')}</div>
+      <p id="setsNote" class="meta" hidden style="margin-top:12px">Zmiany zadziałają po synchronizacji. <button class="btn secondary" id="syncNow" style="margin:0 0 0 8px;padding:8px 16px">Synchronizuj teraz</button></p>
+    </div>`;
+}
+
 // Rozmiary instrukcji: na Dysku (wszystkie) i pobrane na to urządzenie – łącznie i na zestaw.
 function sizesPanel() {
   if (!catalog?.sets?.length) return '';
@@ -414,7 +450,8 @@ function sizesPanel() {
       if (sameTime(downloaded[f.id], f.modified)) { gb += f.size || 0; gn++; }
     }
     allB += b; allN += s.files.length; gotB += gb; gotN += gn;
-    return `<tr><td>${esc(s.name)}</td><td>${s.files.length}</td><td>${fmtSize(b)}</td><td>${gn === s.files.length ? '✓ ' : ''}${fmtSize(gb)}</td></tr>`;
+    const off = getExcludedSets().has(s.id);
+    return `<tr class="${off ? 'off' : ''}"><td>${esc(s.name)}${off ? ' <span class="meta">(wyłączony)</span>' : ''}</td><td>${s.files.length}</td><td>${fmtSize(b)}</td><td>${gn === s.files.length ? '✓ ' : ''}${fmtSize(gb)}</td></tr>`;
   }).join('');
   return `<div class="panel">
       <h2>Rozmiar instrukcji</h2>
