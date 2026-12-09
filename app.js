@@ -1,9 +1,9 @@
 // Główna logika aplikacji: ekrany, nawigacja, ustawienia, automatyczna synchronizacja.
 import * as db from './db.js';
-import { sync, events, getConfig, setConfig, isRunning } from './sync.js';
+import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.14.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -161,7 +161,7 @@ async function renderHome() {
     <div class="page-head"><h2>Wybierz zestaw</h2>
     <p class="meta">${cfg.demo ? '<b>Tryb przykładowy</b> · ' : ''}${total} ${plural(total, 'instrukcja', 'instrukcje', 'instrukcji')} · Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p></div>
     <div class="grid">${orderedSets().map((s, i) => {
-      const have = s.files.filter(f => downloaded[f.id] === f.modified).length;
+      const have = s.files.filter(f => sameTime(downloaded[f.id], f.modified)).length;
       const first = s.files.find(f => downloaded[f.id]);
       const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
       return `<button class="tile set c${setStyle(s, i).color}" data-set="${esc(s.id)}" style="--i:${Math.min(i, 12)}">
@@ -212,7 +212,7 @@ async function renderSet(setId) {
       newest: (a, b) => b.modified - a.modified,
     }[s]);
     $('list').innerHTML = files.length ? files.map((f, i) => {
-      const ok = downloaded[f.id] === f.modified;
+      const ok = sameTime(downloaded[f.id], f.modified);
       return `<button class="tile ${ok ? '' : 'missing'}" data-file="${esc(f.id)}" style="--i:${Math.min(i, 12)}">
         <div class="thumb"><div class="inner" ${downloaded[f.id] ? `data-thumb="${esc(f.id)}"` : ''}>${ICON_DOC}</div></div>
         <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>

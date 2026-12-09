@@ -94,30 +94,21 @@ function doGet(e) {
 /** Czyta folder i arkusz, zwraca katalog dla aplikacji. */
 function buildCatalog_() {
   const props = PropertiesService.getScriptProperties();
-  const root = DriveApp.getFolderById(props.getProperty('FOLDER_ID'));
+  const rootId = props.getProperty('FOLDER_ID');
 
-  // 1. Pliki z Dysku.
-  const sets = [];
-  const setIter = root.getFolders();
-  while (setIter.hasNext()) {
-    const f = setIter.next();
-    if (f.isTrashed()) continue;
-    const files = [];
-    const fileIter = f.getFilesByType(MimeType.PDF);
-    while (fileIter.hasNext()) {
-      const file = fileIter.next();
-      if (file.isTrashed()) continue;
-      files.push({
-        id: file.getId(),
-        name: file.getName().replace(/\.pdf$/i, ''),
-        size: file.getSize(),
-        modified: file.getLastUpdated().getTime(),
-        pieces: null
-      });
-    }
-    files.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl', { numeric: true }); });
-    sets.push({ id: f.getId(), name: f.getName(), files: files, cover: findCover_(f) });
+  // 1. Pliki z Dysku. Szybka droga: kilka zapytań do Drive API zamiast setek pojedynczych
+  //    (kilka sekund zamiast kilkudziesięciu). Jeśli brak uprawnień (nie uruchomiono „autoryzuj”),
+  //    używamy starej, wolniejszej metody.
+  let sets;
+  try {
+    sets = listSetsFast_(rootId);
+  } catch (e) {
+    Logger.log('Szybka lista niedostępna (' + e + '), używam wolniejszej metody.');
+    sets = listSetsSlow_(rootId);
   }
+  sets.forEach(function (s) {
+    s.files.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl', { numeric: true }); });
+  });
   sets.sort(function (a, b) { return a.name.localeCompare(b.name, 'pl', { numeric: true }); });
 
   // 2. Dane wpisane w arkuszu: liczba elementów i strona okładki.
@@ -167,10 +158,84 @@ function buildCatalog_() {
     });
   });
 
-  // 3. Zapisz aktualną listę do arkusza (nowe instrukcje pojawią się z pustą liczbą).
+  // 3. Zapisz aktualną listę do arkusza – tylko jeśli coś się zmieniło (zapis trwa najdłużej).
   writeSheet_(sheet, rows);
 
   return { generatedAt: Date.now(), sets: sets };
+}
+
+/** Wszystkie wyniki zapytania do Drive API (z kolejnymi stronami). */
+function driveList_(q, fields) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const url = 'https://www.googleapis.com/drive/v3/files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true' +
+      '&q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('nextPageToken,files(' + fields + ')') +
+      (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+    const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) throw new Error('Drive API ' + res.getResponseCode());
+    const data = JSON.parse(res.getContentText());
+    Array.prototype.push.apply(out, data.files || []);
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+
+function listSetsFast_(rootId) {
+  const folders = driveList_("'" + rootId + "' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false", 'id,name');
+  const sets = folders.map(function (f) { return { id: f.id, name: f.name, files: [], cover: null, _imgs: [] }; });
+  const byId = {};
+  sets.forEach(function (s) { byId[s.id] = s; });
+  // Pliki ze wszystkich folderów zestawów – po 30 folderów na zapytanie.
+  for (let i = 0; i < sets.length; i += 30) {
+    const parents = sets.slice(i, i + 30).map(function (s) { return "'" + s.id + "' in parents"; }).join(' or ');
+    const files = driveList_('(' + parents + ") and trashed = false and (mimeType = 'application/pdf' or mimeType contains 'image/')",
+      'id,name,size,modifiedTime,mimeType,parents');
+    files.forEach(function (f) {
+      (f.parents || []).forEach(function (pid) {
+        const s = byId[pid];
+        if (!s) return;
+        const modified = Date.parse(f.modifiedTime);
+        if (f.mimeType === 'application/pdf') {
+          s.files.push({ id: f.id, name: f.name.replace(/\.pdf$/i, ''), size: Number(f.size) || 0, modified: modified, pieces: null });
+        } else if (/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(f.mimeType)) {
+          s._imgs.push({ id: f.id, name: f.name, mime: f.mimeType, modified: modified });
+        }
+      });
+    });
+  }
+  sets.forEach(function (s) { s.cover = pickCover_(s._imgs); delete s._imgs; });
+  return sets;
+}
+
+function listSetsSlow_(rootId) {
+  const root = DriveApp.getFolderById(rootId);
+  const sets = [];
+  const setIter = root.getFolders();
+  while (setIter.hasNext()) {
+    const f = setIter.next();
+    if (f.isTrashed()) continue;
+    const files = [];
+    const fileIter = f.getFilesByType(MimeType.PDF);
+    while (fileIter.hasNext()) {
+      const file = fileIter.next();
+      if (file.isTrashed()) continue;
+      files.push({ id: file.getId(), name: file.getName().replace(/\.pdf$/i, ''), size: file.getSize(),
+        modified: file.getLastUpdated().getTime(), pieces: null });
+    }
+    sets.push({ id: f.getId(), name: f.getName(), files: files, cover: findCover_(f) });
+  }
+  return sets;
+}
+
+/** Wybór okładki spośród obrazków: najpierw „okładka/logo/cover” w nazwie, potem alfabetycznie. */
+function pickCover_(imgs) {
+  if (!imgs.length) return null;
+  imgs.sort(function (a, b) {
+    const pa = /ok(ł|l)adka|logo|cover/i.test(a.name) ? 0 : 1, pb = /ok(ł|l)adka|logo|cover/i.test(b.name) ? 0 : 1;
+    return pa - pb || a.name.localeCompare(b.name);
+  });
+  return { id: imgs[0].id, mime: imgs[0].mime, modified: imgs[0].modified };
 }
 
 /**
@@ -199,6 +264,14 @@ function findCover_(folder) {
 }
 
 function writeSheet_(sheet, rows) {
+  const lastR = sheet.getLastRow();
+  if (lastR >= 1 && sheet.getLastColumn() === 6 && lastR === rows.length + 1) {
+    const cur = sheet.getRange(1, 1, lastR, 6).getValues();
+    const same = cur[0][5] === 'Dodatkowe części' && rows.every(function (r, i) {
+      return r.every(function (v, j) { return String(v) === String(cur[i + 1][j]); });
+    });
+    if (same) return; // nic się nie zmieniło – nie zapisujemy
+  }
   const header = [['Zestaw', 'Instrukcja', 'Liczba elementów', 'Strona okładki', 'ID pliku (nie zmieniaj)', 'Dodatkowe części']];
   const last = sheet.getLastRow();
   const lastCol = Math.max(sheet.getLastColumn(), 6);

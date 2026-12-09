@@ -5,6 +5,8 @@ import { makeThumbnail } from './pdfjs.js';
 
 export const events = new EventTarget();
 const emit = (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail }));
+// Daty zmian porównujemy z tolerancją 2 s (różne sposoby odczytu z Dysku mogą różnić się o milisekundy).
+export const sameTime = (a, b) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 2000);
 
 // ---- Ustawienia połączenia (zapisane na tym urządzeniu) ----
 export function getConfig() {
@@ -145,7 +147,7 @@ async function doSync() {
       if (have) { await db.del('thumbs', 'cover:' + s.id); delete covers[s.id]; }
       continue;
     }
-    if (have && have.id === c.id && have.modified === c.modified) continue;
+    if (have && have.id === c.id && sameTime(have.modified, c.modified)) continue;
     try {
       emit('progress', { text: 'Pobieram okładkę zestawu: ' + s.name, value: null });
       const blob = await downloadFile(cfg, c, () => {});
@@ -163,7 +165,7 @@ async function doSync() {
   // Zmieniona w arkuszu „Strona okładki” → nowa miniaturka z już pobranego pliku (bez internetu).
   const thumbPages = (await db.get('kv', 'thumbPages')) || {};
   for (const f of all) {
-    if (downloaded[f.id] !== f.modified) continue;
+    if (!sameTime(downloaded[f.id], f.modified)) continue;
     if ((thumbPages[f.id] ?? null) === (f.coverPage ?? null)) continue;
     try {
       const blob = await db.get('files', f.id);
@@ -177,7 +179,7 @@ async function doSync() {
   }
 
   // Pobierz nowe i zmienione.
-  const todo = all.filter(f => downloaded[f.id] !== f.modified);
+  const todo = all.filter(f => !sameTime(downloaded[f.id], f.modified));
   const totalBytes = todo.reduce((n, f) => n + (f.size || 1), 0) || 1;
   let doneBytes = 0, failed = [], firstError = '';
   for (let i = 0; i < todo.length; i++) {
