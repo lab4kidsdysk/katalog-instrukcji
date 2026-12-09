@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.20.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -160,8 +160,30 @@ function fileCard(f, i, opts = {}) {
   </button>`;
 }
 function bindFileCards(root) {
-  root.querySelectorAll('[data-file]').forEach(b => b.onclick = () => { location.hash = '#/view/' + encodeURIComponent(b.dataset.file); });
+  root.querySelectorAll('[data-file]').forEach(b => b.onclick = () => openFile(b.dataset.file));
 }
+// Instrukcja otwiera się na pełnym ekranie (bez paska systemowego u góry).
+// Pełny ekran trzeba włączyć od razu w chwili stuknięcia – przeglądarka pozwala na to tylko wtedy.
+let fullscreenByUs = false;
+function openFile(id) {
+  const el = document.documentElement;
+  if (downloaded[id] && el.requestFullscreen && !document.fullscreenElement) {
+    fullscreenByUs = true;
+    el.requestFullscreen({ navigationUI: 'hide' }).catch(() => { fullscreenByUs = false; });
+  }
+  location.hash = '#/view/' + encodeURIComponent(id);
+}
+function leaveFullscreen() {
+  if (fullscreenByUs && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  fullscreenByUs = false;
+}
+// Wyjście z pełnego ekranu przyciskiem „wstecz” na Androidzie (albo Esc) = powrót do listy.
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && fullscreenByUs) {
+    fullscreenByUs = false;
+    if (viewerOpen()) history.back();
+  }
+});
 
 // ---------- Ekrany ----------
 function setHeader(title, back) {
@@ -425,6 +447,7 @@ async function routeInner() {
 
   if (page !== 'view' && viewerOpen()) {
     closeViewer();
+    leaveFullscreen();
     setTimeout(backfillPageCounts, 500);
     if (page === 'set' && view.dataset.set === id) return; // wracamy z PDF-a do tej samej listy
   }
@@ -440,12 +463,13 @@ async function routeInner() {
     if (view.dataset.set !== found.set.id) { await renderSet(found.set.id); view.dataset.set = found.set.id; }
     const blob = await db.get('files', id);
     if (!blob) {
+      leaveFullscreen();
       toast('Ta instrukcja nie jest jeszcze pobrana. Połącz się z Wi-Fi i zsynchronizuj.');
       history.back();
       return;
     }
     try { await openViewer(found.file, blob); }
-    catch (e) { console.error(e); toast('Nie udało się otworzyć pliku PDF.'); history.back(); }
+    catch (e) { console.error(e); leaveFullscreen(); toast('Nie udało się otworzyć pliku PDF.'); history.back(); }
     return;
   }
   return renderHome();
