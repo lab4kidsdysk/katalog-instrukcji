@@ -243,6 +243,8 @@ function driveList_(q, fields) {
 // Podfoldery w folderze zestawu = grupy (np. „Oryginalne”, „Kupione”, „Nasze”).
 // Pliki z głębszych poziomów należą do grupy swojego podfolderu najwyższego poziomu.
 const MAX_DEPTH = 4;
+// Ile folderów w jednym zapytaniu – Google ogranicza długość adresu zapytania (ok. 2000 znaków).
+const PARENTS_PER_QUERY = 12;
 function listSetsFast_(rootId) {
   const folders = driveList_("'" + rootId + "' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false", 'id,name');
   const sets = folders.map(function (f) { return { id: f.id, name: f.name, files: [], cover: null, _imgs: [] }; });
@@ -252,8 +254,8 @@ function listSetsFast_(rootId) {
   let level = sets.map(function (s) { return s.id; });
   for (let depth = 0; depth < MAX_DEPTH && level.length; depth++) {
     const nextLevel = [];
-    for (let i = 0; i < level.length; i += 30) {
-      const parents = level.slice(i, i + 30).map(function (id) { return "'" + id + "' in parents"; }).join(' or ');
+    for (let i = 0; i < level.length; i += PARENTS_PER_QUERY) {
+      const parents = level.slice(i, i + PARENTS_PER_QUERY).map(function (id) { return "'" + id + "' in parents"; }).join(' or ');
       driveList_('(' + parents + ") and mimeType = 'application/vnd.google-apps.folder' and trashed = false", 'id,name,parents')
         .forEach(function (f) {
           const pid = (f.parents || []).find(function (p) { return where[p]; });
@@ -266,8 +268,8 @@ function listSetsFast_(rootId) {
     level = nextLevel;
   }
   const ids = Object.keys(where);
-  for (let i = 0; i < ids.length; i += 30) {
-    const parents = ids.slice(i, i + 30).map(function (id) { return "'" + id + "' in parents"; }).join(' or ');
+  for (let i = 0; i < ids.length; i += PARENTS_PER_QUERY) {
+    const parents = ids.slice(i, i + PARENTS_PER_QUERY).map(function (id) { return "'" + id + "' in parents"; }).join(' or ');
     driveList_('(' + parents + ") and trashed = false and (mimeType = 'application/pdf' or mimeType contains 'image/')",
       'id,name,size,modifiedTime,mimeType,parents').forEach(function (f) {
       const pid = (f.parents || []).find(function (p) { return where[p]; });
