@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime, getExcludedSets, setExcludedSets } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.22.1';
+const APP_VERSION = '1.23.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -158,8 +158,8 @@ function fileCard(f, i, opts = {}) {
     <div class="tile-body"><div class="tile-title">${esc(f.name)}</div>
     ${opts.set ? `<div class="tile-sub set-name">${esc(opts.set.name)}${f.group ? ' · ' + esc(f.group) : ''}</div>` : (f.group ? `<div class="tile-sub group-name">${esc(f.group)}</div>` : '')}
     <div class="stats"><div class="pieces ${f.pieces == null ? 'none' : ''}">${ICON_PIECE}${f.pieces == null ? '? elementów' : `${f.pieces} ${plural(f.pieces, 'element', 'elementy', 'elementów')}`}</div>
-    ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}
-    ${pc ? `<div class="pieces pages">${ICON_PAGES}${pc} ${plural(pc, 'strona', 'strony', 'stron')}</div>` : ''}</div>
+    ${pc ? `<div class="pieces pages">${ICON_PAGES}${pc} ${plural(pc, 'strona', 'strony', 'stron')}</div>` : ''}
+    ${extraLabel(f) ? `<div class="pieces extra" title="${esc(extraLabel(f))}">${ICON_PLUS}<span>${esc(extraLabel(f))}</span></div>` : ''}</div>
     ${ok ? '' : '<div class="tile-sub">Jeszcze nie pobrana</div>'}</div>
   </button>`;
 }
@@ -240,9 +240,10 @@ async function renderHome() {
       const thumbKey = covers[s.id] ? 'cover:' + s.id : first?.id;
       return `<button class="tile set c${setStyle(s, orderedSets().indexOf(s)).color}" data-set="${esc(s.id)}" style="--i:${Math.min(i, 12)}">
         <div class="thumb"><div class="inner ${covers[s.id] ? 'cover' : ''}" ${thumbKey ? `data-thumb="${esc(thumbKey)}"` : ''}>${ICON_BRICK}</div></div>
-        <div class="tile-body"><span class="dot"></span><div class="txt"><div class="tile-title">${esc(s.name)}</div>
-        <div class="tile-sub">${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}${have < s.files.length ? ` · pobrano ${have}` : ''}</div></div>
+        <div class="tile-body"><div class="title-row"><div class="tile-title">${esc(s.name)}</div>
         <svg class="chev" viewBox="0 0 24 24"><path d="M8.6 4.6 16 12l-7.4 7.4 1.4 1.4 8.8-8.8L10 3.2z"/></svg></div>
+        <div class="stats"><div class="pieces count">${ICON_DOC}${s.files.length} ${plural(s.files.length, 'instrukcja', 'instrukcje', 'instrukcji')}</div>
+        ${have < s.files.length ? `<div class="pieces none">pobrano ${have} z ${s.files.length}</div>` : ''}</div></div>
       </button>`;
     }).join('')}</div></div>`;
   view.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { location.hash = '#/set/' + encodeURIComponent(b.dataset.set); });
