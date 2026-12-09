@@ -51,6 +51,7 @@ svg { width: 24px; height: 24px; fill: currentColor; display: block; }
   box-shadow: 0 1px 0 rgba(0,0,0,.05), 0 8px 24px rgba(180,120,0,.18);
 }
 .topbar > :not(.topbar-gears) { position: relative; z-index: 1; }
+.topbar .spacer { flex: 1; }
 .topbar-gears { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
 .topbar-gears .g { position: absolute; fill: rgba(255,255,255,.28); }
 .topbar-gears .g1 { width: 132px; height: 132px; right: 205px; top: -46px; }
@@ -70,7 +71,10 @@ svg { width: 24px; height: 24px; fill: currentColor; display: block; }
 .logo:active { transform: scale(.95); }
 .logo img { height: 36px; width: auto; display: block; }
 .topbar h1 {
-  flex: 1; margin: 0 4px; font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em;
+  /* Napis dokładnie na środku paska (niezależnie od szerokości przycisków po bokach). */
+  position: absolute !important; left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 520px); text-align: center;
+  margin: 0; font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .icon-btn, .sync-btn {
@@ -100,9 +104,10 @@ svg { width: 24px; height: 24px; fill: currentColor; display: block; }
   .sync-btn span { display: none; } .sync-btn { padding: 0 11px; }
   .logo { padding: 5px 8px; border-radius: 13px; }
   .logo img { height: 30px; }
-  .topbar h1 { font-size: 1.08rem; }
+  .topbar h1 { font-size: 1.08rem; max-width: calc(100% - 232px); }
   .icon-btn, .sync-btn { height: 42px; } .icon-btn { width: 42px; }
   .topbar:has(#backBtn:not([hidden])) .logo { display: none; }
+  .topbar:has(#backBtn:not([hidden])) h1 { font-size: .98rem; }
   .topbar-gears .g1 { right: 120px; } .topbar-gears .g2 { right: 62px; } .topbar-gears .g3 { right: 185px; }
 }
 
