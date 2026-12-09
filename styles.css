@@ -347,3 +347,11 @@ main.anim .panel { animation: rise .24s cubic-bezier(.2,.8,.2,1) both; }
   .grid.small .tile-title { font-size: .92rem; }
   .grid.small .pieces { font-size: .72rem; padding: 3px 8px 3px 6px; }
 }
+
+/* Tabela rozmiarów w Ustawieniach */
+.sizes-wrap { overflow-x: auto; margin-top: 10px; }
+.sizes { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.sizes th, .sizes td { padding: 7px 8px; text-align: right; border-bottom: 1px solid #eee; white-space: nowrap; }
+.sizes th:first-child, .sizes td:first-child { text-align: left; white-space: normal; }
+.sizes th { font-weight: 700; color: #666; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+.sizes tbody tr:last-child td { border-bottom: 0; }

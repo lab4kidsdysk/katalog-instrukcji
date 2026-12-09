@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -259,6 +259,7 @@ async function renderSettings() {
       <input type="text" id="link" value="${esc(link)}" readonly>
       <button class="btn ghost" id="copy">Kopiuj link</button>
     </div>` : ''}
+    ${sizesPanel()}
     <div class="panel">
       <h2>Pamięć urządzenia</h2>
       <p>Ostatnia pełna synchronizacja: ${fmtDate(lastSync)}</p>
@@ -298,6 +299,30 @@ function extraLabel(f) {
 }
 
 // Diagnostyka okładek: stary skrypt w ogóle nie wysyła pola „cover”.
+// Rozmiary instrukcji: na Dysku (wszystkie) i pobrane na to urządzenie – łącznie i na zestaw.
+function sizesPanel() {
+  if (!catalog?.sets?.length) return '';
+  let allB = 0, allN = 0, gotB = 0, gotN = 0;
+  const rows = orderedSets().map(s => {
+    let b = 0, gb = 0, gn = 0;
+    for (const f of s.files) {
+      b += f.size || 0;
+      if (sameTime(downloaded[f.id], f.modified)) { gb += f.size || 0; gn++; }
+    }
+    allB += b; allN += s.files.length; gotB += gb; gotN += gn;
+    return `<tr><td>${esc(s.name)}</td><td>${s.files.length}</td><td>${fmtSize(b)}</td><td>${gn === s.files.length ? '✓ ' : ''}${fmtSize(gb)}</td></tr>`;
+  }).join('');
+  return `<div class="panel">
+      <h2>Rozmiar instrukcji</h2>
+      <p>Wszystkie instrukcje na Dysku: <b>${fmtSize(allB)}</b> (${allN} ${plural(allN, 'plik', 'pliki', 'plików')})</p>
+      <p>Pobrane na to urządzenie: <b>${fmtSize(gotB)}</b> (${gotN} z ${allN})</p>
+      <div class="sizes-wrap"><table class="sizes">
+        <thead><tr><th>Zestaw</th><th>Pliki</th><th>Rozmiar</th><th>Pobrane</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </div>`;
+}
+
 function listInfoText(i) {
   if (!i) return 'brak danych';
   const sec = ms => (ms / 1000).toLocaleString('pl-PL', { maximumFractionDigits: 1 }) + ' s';
