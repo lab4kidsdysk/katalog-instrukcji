@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { sync, events, getConfig, setConfig, isRunning, sameTime } from './sync.js';
 import { openViewer, closeViewer, isOpen as viewerOpen } from './viewer.js';
 
-const APP_VERSION = '1.18.4';
+const APP_VERSION = '1.19.0';
 
 const $ = id => document.getElementById(id);
 const view = $('view');

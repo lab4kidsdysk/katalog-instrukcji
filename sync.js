@@ -99,7 +99,7 @@ async function downloadFile(cfg, file, onProgress) {
   return new Blob(parts, { type: file.mime || 'application/pdf' });
 }
 
-const PARALLEL = 3; // ile plików pobierać naraz
+const PARALLEL = 10; // ile plików pobierać naraz (limit Google: ok. 30 zapytań naraz na cały skrypt)
 // Kolejka: zadania przekazane tutaj wykonują się po jednym (zapis do pamięci + miniaturka).
 let chain = Promise.resolve();
 function serial(fn) { const p = chain.then(fn); chain = p.catch(() => {}); return p; }
